@@ -244,7 +244,8 @@ pub(crate) fn manual_page_id(sha1: &str, page: usize) -> u64 {
         | (1 << 62)
 }
 
-/// O PDF do manual da ROM em `dir` (`assets/manual/<nome da rom>.pdf`),
+/// O manual da ROM em `dir`: `assets/manual/<nome da rom>.pdf`, a pasta
+/// `<nome da rom>/` com as páginas em imagem, ou uma imagem só,
 /// com o mesmo casamento por nome/variantes da arte local.
 fn find_local_manual(dir: &Path, rom_path: &str) -> Option<PathBuf> {
     let stem = Path::new(rom_path).file_stem()?.to_str()?;
@@ -263,6 +264,17 @@ fn find_local_manual(dir: &Path, rom_path: &str) -> Option<PathBuf> {
         let p = dir.join(format!("{cand}.pdf"));
         if p.is_file() {
             return Some(p);
+        }
+        // Manual em imagens: pasta `<nome>/` com as páginas, ou `<nome>.jpg`.
+        let folder = dir.join(&cand);
+        if crate::manual::image_pages(&folder).is_some_and(|p| !p.is_empty()) {
+            return Some(folder);
+        }
+        for ext in ["jpg", "jpeg", "png", "bmp"] {
+            let img = dir.join(format!("{cand}.{ext}"));
+            if img.is_file() {
+                return Some(img);
+            }
         }
     }
     None
@@ -4645,6 +4657,22 @@ pub(crate) fn decode_art_scaled(path: &Path, max: u32) -> Result<Decoded> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn find_local_manual_accepts_image_folder_and_falls_back_on_name() {
+        let root = std::env::temp_dir().join(format!("sixteen-shelf-manual-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Game (USA)")).unwrap();
+        std::fs::write(root.join("Game (USA)/001.jpg"), b"x").unwrap();
+        std::fs::write(root.join("Solo.png"), b"x").unwrap();
+        std::fs::create_dir_all(root.join("Vazia")).unwrap();
+        let g = super::find_local_manual(&root, "/roms/Game (USA) (Rev 1).sfc").unwrap();
+        assert!(g.ends_with("Game (USA)"));
+        let s = super::find_local_manual(&root, "Solo.sfc").unwrap();
+        assert!(s.ends_with("Solo.png"));
+        assert!(super::find_local_manual(&root, "Vazia.sfc").is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     use super::find_local_art;
 
     #[test]
