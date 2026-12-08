@@ -559,6 +559,37 @@ excluídos na geração porque estouravam um buffer no core), config
 medalhas), atualizações (comparação de versões, instalação atômica) e o
 motor rcheevos (integração real com memória sintética).
 
+### Regressão visual (golden images)
+
+`crates/app/tests/visual/` renderiza 11 cenas headless (cabinet: caminho
+2D, gameplay com a TV ligada e desligada, estática, inserção do
+cartucho, pausa, modal; estante: madeira, metal, filtrada, histórico) e
+compara cada uma com o PNG em `crates/app/tests/visual/golden/`, no
+estilo do `toHaveScreenshot` do Playwright. Roda dentro do
+`cargo test --workspace` do CI.
+
+```bash
+cargo test -p sixteen-app --test visual              # todas
+cargo test -p sixteen-app --test visual -- shelf     # filtro por nome
+scripts/update-goldens.sh [filtro...]                # regerar goldens
+# (= SIXTEEN_UPDATE_GOLDENS=1 cargo test -p sixteen-app --test visual)
+```
+
+- **Tolerância:** um pixel conta como diferente se algum canal RGB muda
+  mais que 16; a cena falha com mais de 10 pixels diferentes (troca de
+  uma letra ≈ 25 px). Ajustável por cena em `scenes.rs`.
+- **Determinismo:** só compara no **Linux**, com SDL em
+  `SDL_VIDEO_DRIVER=offscreen`, `SDL_RENDER_DRIVER=software` e
+  `SDL_CPU_FEATURE_MASK=-all` (rasterizador em C escalar, sem GPU nem
+  SIMD); HOME/XDG em pasta temporária, `SIXTEEN_LANG=pt`, nameplate fixa
+  e ROMs/arte sintéticas. No macOS/Windows o teste se declara pulado.
+- **Falhou?** `target/visual/` traz `actual/`, `expected/` e `diff/`
+  (vermelho = pixel fora da tolerância). No CI isso sobe como artifact
+  `visual-diff`; se a mudança é intencional, copie `actual/*.png` para a
+  pasta dos goldens (é o caminho para quem não está no Linux).
+- **Nova cena:** função de render em `scenes.rs`, registro em `all()`,
+  e `scripts/update-goldens.sh <nome>`.
+
 ### Capturas de tela automatizadas (sem clicar em nada)
 
 Vários bins/examples desenham telas reais e gravam **BMP**:

@@ -52,5 +52,20 @@ jobs:
       - name: Build
         run: cargo build --workspace --features sixteen-platform/vendored-sdl
 
+      # Inclui a regressão visual (crates/app/tests/visual): golden images
+      # do cabinet e da estante, renderizadas headless com o renderer
+      # software do SDL. Só compara no Linux; nos outros SOs se declara
+      # pulada.
       - name: Test
         run: cargo test --workspace --features sixteen-platform/vendored-sdl
+
+      # Em falha da regressão visual: actual/ (o render novo, pronto para
+      # virar golden), expected/ e diff/ (vermelho = fora da tolerância).
+      - name: Upload visual diff
+        if: failure() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diff
+          path: target/visual/
+          if-no-files-found: ignore
+          retention-days: 14

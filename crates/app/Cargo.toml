@@ -19,6 +19,13 @@ path = "src/bin/emu_run.rs"
 name = "selector"
 path = "src/bin/selector.rs"
 
+# Regressão visual (golden images) — harness próprio: roda na thread
+# principal, que o SDL exige. Ver crates/app/tests/visual/main.rs.
+[[test]]
+name = "visual"
+path = "tests/visual/main.rs"
+harness = false
+
 [dependencies]
 sixteen-emulation = { path = "../emulation" }
 sixteen-platform = { path = "../platform" }
@@ -40,6 +47,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 lopdf = "0.42"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 pdfium-render = { version = "0.9.4", features = ["image_api"] }
+
+[dev-dependencies]
+# Ler os BMPs que o SDL grava nas capturas (a regressão visual).
+image = { version = "0.25", default-features = false, features = ["png", "bmp"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
