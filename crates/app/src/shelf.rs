@@ -4659,7 +4659,8 @@ pub(crate) fn decode_art_scaled(path: &Path, max: u32) -> Result<Decoded> {
 mod tests {
     #[test]
     fn find_local_manual_accepts_image_folder_and_falls_back_on_name() {
-        let root = std::env::temp_dir().join(format!("sixteen-shelf-manual-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("sixteen-shelf-manual-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("Game (USA)")).unwrap();
         std::fs::write(root.join("Game (USA)/001.jpg"), b"x").unwrap();
