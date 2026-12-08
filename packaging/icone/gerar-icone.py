@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# Gera o ícone do app — o cartucho de SNES que o próprio app desenha no slot
-# (crates/app/assets/example-cartridge.png) com a etiqueta da marca: o
-# wordmark "SixteeN" e a faixa "RETROCONSOLE SYSTEM", recortados da logo
-# oficial — e exporta todos os formatos do pacote. Rodar de dentro desta pasta:
+# Gera o ícone do app — "SN" no estilo da logo: as letras S e N e a faixa
+# "RETROCONSOLE SYSTEM", recortadas da logo oficial (site/assets/console-logo.png)
+# sobre a placa carvão com listras da etiqueta do cartucho — e exporta todos os formatos do pacote. Rodar de dentro desta pasta:
 #   python3 gerar-icone.py
 # Saídas: packaging/icon_1024.png, packaging/macos/AppIcon.icns (via
 # iconutil, só no macOS), packaging/windows/AppIcon.ico e
@@ -19,9 +18,6 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 AQUI = Path(__file__).resolve().parent
 PACOTE = AQUI.parent
 LOGO = PACOTE.parent / "site" / "assets" / "console-logo.png"
-CARTUCHO = PACOTE.parent / "crates" / "app" / "assets" / "example-cartridge.png"
-# O poço da etiqueta na arte do cartucho, em px da arte (1400x900).
-POCO = (264, 22, 1141, 405)
 
 # Desenhado em 2048 e reduzido: as bordas saem limpas em qualquer tamanho.
 S = 2048
@@ -130,58 +126,56 @@ def sombra(mascara, desloc, raio, opacidade):
 
 
 def icone():
-    marca = recortar_marca()
+    """Placa de app: o fundo carvão com listras da etiqueta do cartucho, as
+    letras "S" e "N" recortadas da logo oficial em vermelho e a faixa
+    vermelha da logo embaixo (como o ícone do macOS: quadrado arredondado)."""
+    letra_s = recortar((200, 300))
+    letra_n = recortar((2300, 363))
     faixa = recortar((30, 800))
 
+    # Quadrado arredondado ocupando ~824/1024, a grade de ícones do macOS.
+    lado = k(824)
+    x0 = (S - lado) // 2
+    caixa = (x0, x0, x0 + lado, x0 + lado)
+    raio = k(185)
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    placa = camada(caixa, raio, CARVAO_CLARO, CARVAO)
+    img.alpha_composite(sombra(placa.split()[3], k(14), k(18), 0.5))
 
-    # O cartucho do slot, centrado, com a sombra no "chão" do Dock.
-    cart = Image.open(CARTUCHO).convert("RGBA")
-    esc = k(960) / cart.width
-    cart = cart.resize((k(960), round(cart.height * esc)), Image.LANCZOS)
-    cx0, cy0 = (S - cart.width) // 2, (S - cart.height) // 2
-    silhueta = Image.new("L", (S, S), 0)
-    silhueta.paste(cart.split()[3], (cx0, cy0))
-    img.alpha_composite(sombra(silhueta, k(20), k(24), 0.55))
-    img.alpha_composite(cart, (cx0, cy0))
-
-    # A etiqueta no poço: carvão com listras diagonais finas, o wordmark e
-    # a faixa da logo.
-    etiqueta = (
-        cx0 + round(POCO[0] * esc),
-        cy0 + round(POCO[1] * esc),
-        cx0 + round(POCO[2] * esc),
-        cy0 + round(POCO[3] * esc),
-    )
-    et = camada(etiqueta, k(6), CARVAO_CLARO, CARVAO)
     listras = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     dl = ImageDraw.Draw(listras)
     for i in range(-S, S, k(22)):
         dl.line((i, S, i + S, 0), fill=(255, 255, 255, 9), width=k(7))
-    listras.putalpha(ImageChops.multiply(listras.split()[3], et.split()[3]))
-    et.alpha_composite(listras)
-    img.alpha_composite(et)
+    listras.putalpha(ImageChops.multiply(listras.split()[3], placa.split()[3]))
+    placa.alpha_composite(listras)
+    img.alpha_composite(placa)
 
-    margem = k(16)
-    larg_et = etiqueta[2] - etiqueta[0]
-    # Faixa e nome na mesma largura, como na logo oficial.
-    barra = pintar(faixa, VERMELHO, largura=round(larg_et * 0.9))
-    barra_y = etiqueta[3] - margem - barra.height
-    img.alpha_composite(barra, ((etiqueta[0] + etiqueta[2] - barra.width) // 2, barra_y))
-    # O wordmark inteiro, o maior que couber acima da faixa, centrado.
-    alt_max = barra_y - etiqueta[1] - margem * 2
-    nome = pintar(marca, VERMELHO, largura=round(larg_et * 0.9))
-    if nome.height > alt_max:
-        nome = pintar(marca, VERMELHO, altura=alt_max)
-    topo = etiqueta[1] + (barra_y - etiqueta[1] - nome.height) // 2
-    img.alpha_composite(nome, ((etiqueta[0] + etiqueta[2] - nome.width) // 2, topo))
-    # O reflexo do papel brilhante no alto da etiqueta.
+    interno = lado - 2 * k(70)
+    # Faixa "RETROCONSOLE SYSTEM" da logo, embaixo, na largura das letras.
+    barra = pintar(faixa, VERMELHO, largura=interno)
+    barra_y = caixa[3] - k(80) - barra.height
+    # S e N na mesma altura, lado a lado, com o respiro da logo entre elas.
+    folga = k(14)
+    alt = barra_y - caixa[1] - k(80) - k(50)
+    ws = letra_s.width * alt / letra_s.height
+    wn = letra_n.width * alt / letra_n.height
+    alt = round(alt * min(1, (interno - folga) / (ws + wn)))
+    s_img = pintar(letra_s, VERMELHO, altura=alt)
+    n_img = pintar(letra_n, VERMELHO, altura=alt)
+    total = s_img.width + folga + n_img.width
+    lx = (S - total) // 2
+    ly = caixa[1] + k(80) + (barra_y - k(50) - caixa[1] - k(80) - alt) // 2
+    img.alpha_composite(s_img, (lx, ly))
+    img.alpha_composite(n_img, (lx + s_img.width + folga, ly))
+    img.alpha_composite(barra, ((S - barra.width) // 2, barra_y))
+
+    # O reflexo do papel brilhante no alto da placa.
     brilho = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     ImageDraw.Draw(brilho).polygon(
-        [(etiqueta[0], etiqueta[1]), (etiqueta[2], etiqueta[1]),
-         (etiqueta[2], etiqueta[1] + k(30)), (etiqueta[0], etiqueta[1] + k(110))],
+        [(caixa[0], caixa[1]), (caixa[2], caixa[1]),
+         (caixa[2], caixa[1] + k(90)), (caixa[0], caixa[1] + k(300))],
         fill=(255, 255, 255, 14))
-    brilho.putalpha(ImageChops.multiply(brilho.split()[3], et.split()[3]))
+    brilho.putalpha(ImageChops.multiply(brilho.split()[3], placa.split()[3]))
     img.alpha_composite(brilho)
 
     return img.resize((1024, 1024), Image.LANCZOS)
@@ -205,7 +199,9 @@ def main():
             subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o",
                             str(PACOTE / "macos" / "AppIcon.icns")], check=True)
     else:
-        print("iconutil não encontrado — AppIcon.icns não foi gerado")
+        # Sem iconutil (Linux/CI): o Pillow grava o .icns direto.
+        ic.save(PACOTE / "macos" / "AppIcon.icns",
+                sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512), (1024, 1024)])
     print("ícones ok")
 
 
