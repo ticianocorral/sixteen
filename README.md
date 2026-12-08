@@ -148,7 +148,7 @@ to confirm:
    | --- | --- |
    | macOS | `~/Library/Application Support/SixteeN` |
    | Linux / Steam Deck | `~/.local/share/SixteeN` (`$XDG_DATA_HOME/SixteeN`) |
-   | Linux (Flatpak) | `~/.var/app/dev.ticianocorral.sixteen/data/SixteeN` |
+   | Linux (Flatpak) | `~/.var/app/io.github.ticianocorral.sixteen/data/SixteeN` (coming from the old `dev.ticianocorral.sixteen` bundle? run [`packaging/flatpak/migrar-de-dev-id.sh`](packaging/flatpak/migrar-de-dev-id.sh)) |
    | Windows | next to the `.exe` |
 
 2. **Install the core.** With no core installed, the home screen offers to

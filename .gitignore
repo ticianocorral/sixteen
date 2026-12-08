@@ -49,3 +49,7 @@ screenscraper.toml
 packaging/flatpak/.flatpak-build/
 packaging/flatpak/.flatpak-repo/
 packaging/core-asset/
+
+# Artefatos de empacotamento (dmg, zip, AppImage, flatpak) — saem só nas
+# Releases do GitHub, nunca no repositório.
+/dist/

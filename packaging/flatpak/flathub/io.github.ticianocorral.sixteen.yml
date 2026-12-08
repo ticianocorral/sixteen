@@ -61,9 +61,9 @@ modules:
       - install -Dm755 target/release/sixteen -t /app/bin/
       - install -Dm644 packaging/flatpak/io.github.ticianocorral.sixteen.desktop -t /app/share/applications/
       - install -Dm644 packaging/flatpak/io.github.ticianocorral.sixteen.metainfo.xml -t /app/share/metainfo/
-      - install -Dm644 packaging/linux/sixteen.png -t /app/share/icons/hicolor/256x256/apps/io.github.ticianocorral.sixteen.png
-      - install -Dm644 packaging/linux/sixteen-512.png -t /app/share/icons/hicolor/512x512/apps/io.github.ticianocorral.sixteen.png
-      - install -Dm644 packaging/linux/sixteen-1024.png -t /app/share/icons/hicolor/1024x1024/apps/io.github.ticianocorral.sixteen.png
+      - install -Dm644 packaging/linux/sixteen.png /app/share/icons/hicolor/256x256/apps/io.github.ticianocorral.sixteen.png
+      - install -Dm644 packaging/linux/sixteen-512.png /app/share/icons/hicolor/512x512/apps/io.github.ticianocorral.sixteen.png
+      - install -Dm644 packaging/linux/sixteen-1024.png /app/share/icons/hicolor/1024x1024/apps/io.github.ticianocorral.sixteen.png
       - install -Dm644 LICENSE -t /app/share/licenses/io.github.ticianocorral.sixteen/
       - install -Dm644 THIRD-PARTY-NOTICES.md -t /app/share/licenses/io.github.ticianocorral.sixteen/
     sources:

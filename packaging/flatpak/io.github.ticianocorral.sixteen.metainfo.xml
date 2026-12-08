@@ -105,7 +105,14 @@
   </supports>
   <provides>
     <binary>sixteen</binary>
+    <!-- ID antigo do flatpak de publicação própria (bundle .flatpak até a
+         v1.9.x); com provides+replaces as lojas tratam este app como o
+         sucessor dele. Dados: packaging/flatpak/migrar-de-dev-id.sh. -->
+    <id>dev.ticianocorral.sixteen</id>
   </provides>
+  <replaces>
+    <id>dev.ticianocorral.sixteen</id>
+  </replaces>
   <categories>
     <category>Game</category>
     <category>Emulator</category>
