@@ -517,6 +517,80 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
     }
 }
 
+/// O que uma linha pede além de mexer no `cfg` — o que precisa de thread,
+/// disco ou do editor de texto fica fora da parte pura ([`activate_cfg`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowAction {
+    /// Só o `cfg` mudou (ou nada); o efeito no gabinete vem junto.
+    Cfg(RowEffect),
+    RenameRoms,
+    CoreDownload,
+    EditRa(usize),
+    LoginTest,
+}
+
+/// O que o gabinete precisa ouvir depois que uma linha mudou o `cfg`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowEffect {
+    None,
+    /// Tela cheia trocou: alterna a janela e reaplica a TV.
+    Fullscreen,
+    /// Chiado no sinal desligado trocou: avisa o gabinete e reaplica a TV.
+    Hiss,
+    /// Algum ajuste de imagem/som da TV: reaplica a TV.
+    Tv,
+    /// O idioma trocou: os `tr!` do próximo quadro já leem o novo.
+    Lang,
+}
+
+/// A parte pura de [`activate_row`]: muda o `cfg` e diz o que falta fazer.
+fn activate_cfg(cfg: &mut Config, sec: usize, i: usize) -> RowAction {
+    match sec {
+        SEC_JOGO => {
+            match i {
+                0 => cfg.bad_contact = cfg.bad_contact.cycle(),
+                _ => cfg.blow_mic = !cfg.blow_mic,
+            }
+            RowAction::Cfg(RowEffect::None)
+        }
+        SEC_IMAGEM => RowAction::Cfg(flip_picture_cfg(cfg, i)),
+        SEC_ESTANTE => match i {
+            0 => {
+                cfg.shelf_theme = cfg.shelf_theme.cycle();
+                RowAction::Cfg(RowEffect::None)
+            }
+            1 => {
+                cfg.night_pick = !cfg.night_pick;
+                RowAction::Cfg(RowEffect::None)
+            }
+            _ => RowAction::RenameRoms,
+        },
+        SEC_SISTEMA => match i {
+            0 => RowAction::CoreDownload,
+            1 => {
+                cfg.check_updates_on_start = !cfg.check_updates_on_start;
+                RowAction::Cfg(RowEffect::None)
+            }
+            // The language row: english ↔ português, applied live — the
+            // very next frame's `tr!` calls read the new one, so this
+            // screen re-renders in the chosen language at once.
+            _ => {
+                cfg.lang = cfg.lang.cycle();
+                RowAction::Cfg(RowEffect::Lang)
+            }
+        },
+        SEC_CONQUISTAS => match i {
+            RA_ROW_USER | RA_ROW_TOKEN | RA_ROW_SENHA => RowAction::EditRa(i),
+            3 => RowAction::LoginTest,
+            _ => {
+                cfg.ra_hardcore = !cfg.ra_hardcore;
+                RowAction::Cfg(RowEffect::None)
+            }
+        },
+        _ => RowAction::Cfg(RowEffect::None),
+    }
+}
+
 /// Act on row `i` of the current section — the click path and the gamepad's
 /// Confirm both land here, so they can't drift apart.
 // One row action touches every screen knob at once; splitting it into
@@ -535,38 +609,12 @@ fn activate_row(
     login_status: &mut LoginStatus,
     login_worker: &mut Option<Receiver<Result<String, String>>>,
 ) {
-    match *sec {
-        SEC_JOGO => match i {
-            0 => cfg.bad_contact = cfg.bad_contact.cycle(),
-            _ => cfg.blow_mic = !cfg.blow_mic,
-        },
-        SEC_IMAGEM => toggle_picture_row(cfg, i, cab),
-        SEC_ESTANTE => match i {
-            0 => cfg.shelf_theme = cfg.shelf_theme.cycle(),
-            1 => cfg.night_pick = !cfg.night_pick,
-            _ => *rename_status = Some(run_rom_rename()),
-        },
-        SEC_SISTEMA => match i {
-            0 => start_core_download(core_status, core_worker),
-            1 => {
-                cfg.check_updates_on_start = !cfg.check_updates_on_start;
-            }
-            // The language row: english ↔ português, applied live — the
-            // very next frame's `tr!` calls read the new one, so this
-            // screen re-renders in the chosen language at once.
-            _ => {
-                cfg.lang = cfg.lang.cycle();
-                apply_lang(cfg);
-            }
-        },
-        SEC_CONQUISTAS => match i {
-            RA_ROW_USER | RA_ROW_TOKEN | RA_ROW_SENHA => *ra_editing = Some(i),
-            3 => start_login_test(cfg, login_status, login_worker),
-            _ => {
-                cfg.ra_hardcore = !cfg.ra_hardcore;
-            }
-        },
-        _ => {}
+    match activate_cfg(cfg, *sec, i) {
+        RowAction::Cfg(effect) => apply_effect(effect, cfg, cab),
+        RowAction::RenameRoms => *rename_status = Some(run_rom_rename()),
+        RowAction::CoreDownload => start_core_download(core_status, core_worker),
+        RowAction::EditRa(row) => *ra_editing = Some(row),
+        RowAction::LoginTest => start_login_test(cfg, login_status, login_worker),
     }
 }
 
@@ -600,6 +648,12 @@ fn start_login_test(
 /// The left/right adjustments — toggles flip, multi-value rows step in the
 /// pressed direction. Rows without a horizontal feel ignore them.
 fn adjust_row(cfg: &mut Config, sec: usize, sel: usize, cab: &mut Cabinet, right: bool) {
+    let effect = adjust_cfg(cfg, sec, sel, right);
+    apply_effect(effect, cfg, cab);
+}
+
+/// A parte pura de [`adjust_row`]: o `cfg` muda, o efeito volta.
+fn adjust_cfg(cfg: &mut Config, sec: usize, sel: usize, right: bool) -> RowEffect {
     match (sec, sel) {
         (SEC_JOGO, 0) => {
             cfg.bad_contact = if right {
@@ -607,15 +661,19 @@ fn adjust_row(cfg: &mut Config, sec: usize, sel: usize, cab: &mut Cabinet, right
             } else {
                 cfg.bad_contact.cycle_back()
             };
+            RowEffect::None
         }
-        (SEC_JOGO, 1) => cfg.blow_mic = !cfg.blow_mic,
+        (SEC_JOGO, 1) => {
+            cfg.blow_mic = !cfg.blow_mic;
+            RowEffect::None
+        }
         (SEC_IMAGEM, 5) => {
             cfg.screen_look = if right {
                 cfg.screen_look.cycle()
             } else {
                 cfg.screen_look.cycle_back()
             };
-            crate::apply_tv_settings(cfg, cab);
+            RowEffect::Tv
         }
         (SEC_IMAGEM, 6) => {
             cfg.screen_lines = if right {
@@ -623,44 +681,70 @@ fn adjust_row(cfg: &mut Config, sec: usize, sel: usize, cab: &mut Cabinet, right
             } else {
                 cfg.screen_lines.cycle_back()
             };
-            crate::apply_tv_settings(cfg, cab);
+            RowEffect::Tv
         }
-        (SEC_IMAGEM, i) => toggle_picture_row(cfg, i, cab),
-        (SEC_ESTANTE, 0) => cfg.shelf_theme = cfg.shelf_theme.cycle(),
-        (SEC_ESTANTE, 1) => cfg.night_pick = !cfg.night_pick,
+        (SEC_IMAGEM, i) => flip_picture_cfg(cfg, i),
+        (SEC_ESTANTE, 0) => {
+            cfg.shelf_theme = cfg.shelf_theme.cycle();
+            RowEffect::None
+        }
+        (SEC_ESTANTE, 1) => {
+            cfg.night_pick = !cfg.night_pick;
+            RowEffect::None
+        }
         (SEC_SISTEMA, 1) => {
             cfg.check_updates_on_start = !cfg.check_updates_on_start;
+            RowEffect::None
         }
         (SEC_SISTEMA, 2) => {
             cfg.lang = cfg.lang.cycle();
-            apply_lang(cfg);
+            RowEffect::Lang
         }
         (SEC_CONQUISTAS, 4) => {
             cfg.ra_hardcore = !cfg.ra_hardcore;
+            RowEffect::None
         }
-        _ => {}
+        _ => RowEffect::None,
     }
 }
 
-/// As linhas de "imagem e som": alternam e já valem na hora.
-fn toggle_picture_row(cfg: &mut Config, row: usize, cab: &mut Cabinet) {
+/// As linhas de "imagem e som": alternam no `cfg`; o efeito diz o que o
+/// gabinete precisa ouvir para valer na hora.
+fn flip_picture_cfg(cfg: &mut Config, row: usize) -> RowEffect {
     match row {
         0 => {
             cfg.fullscreen = !cfg.fullscreen;
-            cab.toggle_fullscreen();
+            return RowEffect::Fullscreen;
         }
         1 => cfg.tv_speaker = !cfg.tv_speaker,
         2 => {
             cfg.hiss_on_static = !cfg.hiss_on_static;
-            cab.set_static_hiss(cfg.hiss_on_static);
+            return RowEffect::Hiss;
         }
         3 => cfg.flyback_whine = !cfg.flyback_whine,
         4 => cfg.burn_in = !cfg.burn_in,
         5 => cfg.screen_look = cfg.screen_look.cycle(),
         6 => cfg.screen_lines = cfg.screen_lines.cycle(),
-        _ => return,
+        _ => return RowEffect::None,
     }
-    crate::apply_tv_settings(cfg, cab);
+    RowEffect::Tv
+}
+
+/// Leva ao gabinete (ou ao seletor de idioma) o que uma linha mudou.
+fn apply_effect(effect: RowEffect, cfg: &Config, cab: &mut Cabinet) {
+    match effect {
+        RowEffect::None => {}
+        RowEffect::Fullscreen => {
+            cab.toggle_fullscreen();
+            crate::apply_tv_settings(cfg, cab);
+        }
+        RowEffect::Hiss => {
+            cab.set_static_hiss(cfg.hiss_on_static);
+            crate::apply_tv_settings(cfg, cab);
+        }
+        RowEffect::Tv => crate::apply_tv_settings(cfg, cab),
+        RowEffect::Lang => apply_lang(cfg),
+    }
 }
 
 /// Push the config's language into the string picker — at startup the bins
@@ -1281,5 +1365,276 @@ mod tests {
         let f = TextField::new("segredo", RA_FIELD_LIMIT, true);
         assert_eq!(f.display(), "*******");
         assert_eq!(row_count(SEC_CONQUISTAS), 5);
+    }
+
+    use crate::config::tests::defaults;
+    use crate::config::{BadContact, LangOpt, ShelfTheme};
+
+    #[test]
+    fn row_counts_match_each_section() {
+        assert_eq!(row_count(SEC_CONTROLES), controls_screen::ROWS);
+        assert_eq!(row_count(SEC_JOGO), 2);
+        assert_eq!(row_count(SEC_IMAGEM), 7);
+        assert_eq!(row_count(SEC_ESTANTE), 3);
+        assert_eq!(row_count(SEC_CONQUISTAS), 5);
+        assert_eq!(row_count(SEC_SISTEMA), 3);
+        assert_eq!(row_count(section_names().len()), 0, "seção inexistente");
+    }
+
+    #[test]
+    fn row_at_hits_rows_and_misses_outside_them() {
+        for sec in [
+            SEC_JOGO,
+            SEC_IMAGEM,
+            SEC_ESTANTE,
+            SEC_CONQUISTAS,
+            SEC_SISTEMA,
+        ] {
+            let n = row_count(sec);
+            assert_eq!(row_at(sec, LIST_TOP - 1), None, "acima da lista");
+            assert_eq!(row_at(sec, 0), None);
+            assert_eq!(row_at(sec, LIST_TOP), Some(0));
+            assert_eq!(row_at(sec, LIST_TOP + ROW_H - 1), Some(0));
+            assert_eq!(row_at(sec, LIST_TOP + ROW_H), Some(1));
+            let last = LIST_TOP + ROW_H * (n as i32 - 1);
+            assert_eq!(row_at(sec, last + ROW_H / 2), Some(n - 1));
+            assert_eq!(row_at(sec, last + ROW_H), None, "abaixo da última");
+        }
+    }
+
+    #[test]
+    fn value_names_are_distinct_per_option() {
+        let all_distinct = |v: &[&str]| {
+            let mut s = v.to_vec();
+            s.sort();
+            s.dedup();
+            s.len() == v.len() && v.iter().all(|x| !x.is_empty())
+        };
+        assert!(all_distinct(&[
+            bad_contact_name(BadContact::Off),
+            bad_contact_name(BadContact::Rare),
+            bad_contact_name(BadContact::Nineties),
+        ]));
+        assert!(all_distinct(&[
+            shelf_theme_name(ShelfTheme::Wood),
+            shelf_theme_name(ShelfTheme::Metal),
+            shelf_theme_name(ShelfTheme::HiFi),
+            shelf_theme_name(ShelfTheme::Memphis),
+            shelf_theme_name(ShelfTheme::Arcade),
+        ]));
+        assert!(all_distinct(&[
+            lang_value_name(LangOpt::En),
+            lang_value_name(LangOpt::Pt)
+        ]));
+        // "Português (Brasil)" é nome próprio: igual nos dois idiomas.
+        assert_eq!(lang_value_name(LangOpt::Pt), "Português (Brasil)");
+        assert!(all_distinct(&[on_off(true), on_off(false)]));
+        assert!(all_distinct(&[
+            ra_field_title(RA_ROW_USER),
+            ra_field_title(RA_ROW_TOKEN),
+            ra_field_title(RA_ROW_SENHA),
+        ]));
+        assert!(all_distinct(&section_names()));
+    }
+
+    #[test]
+    fn core_row_label_reports_progress_and_outcome() {
+        let half = core_row_label(&CoreStatus::Downloading {
+            downloaded: 1_572_864,
+            total: Some(3 * 1_048_576),
+        });
+        assert!(half.contains("1.5/3.0 MB"), "{half}");
+        let unknown = core_row_label(&CoreStatus::Downloading {
+            downloaded: 0,
+            total: None,
+        });
+        assert!(
+            unknown.contains("0.0 MB") && !unknown.contains('/'),
+            "{unknown}"
+        );
+        let failed = core_row_label(&CoreStatus::Failed("sem rede".into()));
+        assert!(failed.ends_with("sem rede"), "{failed}");
+        assert_ne!(core_row_label(&CoreStatus::Done), failed);
+    }
+
+    #[test]
+    fn login_test_needs_user_and_token_and_never_doubles_up() {
+        let mut cfg = defaults();
+        let mut status = LoginStatus::Idle;
+        let mut worker = None;
+        start_login_test(&cfg, &mut status, &mut worker);
+        assert!(matches!(status, LoginStatus::Failed(_)));
+        assert!(worker.is_none(), "sem credencial, nada sai pela rede");
+
+        cfg.ra_user = "jogador".into();
+        start_login_test(&cfg, &mut status, &mut worker);
+        assert!(matches!(status, LoginStatus::Failed(_)), "falta o token");
+
+        // Já testando: um segundo clique não abre outra thread.
+        cfg.ra_token = "abc".into();
+        let mut status = LoginStatus::Checking;
+        start_login_test(&cfg, &mut status, &mut worker);
+        assert!(matches!(status, LoginStatus::Checking));
+        assert!(worker.is_none());
+    }
+
+    #[test]
+    fn core_download_never_starts_twice() {
+        let mut status = CoreStatus::Downloading {
+            downloaded: 10,
+            total: Some(20),
+        };
+        let mut worker = None;
+        start_core_download(&mut status, &mut worker);
+        assert!(worker.is_none());
+        assert!(matches!(
+            status,
+            CoreStatus::Downloading {
+                downloaded: 10,
+                total: Some(20)
+            }
+        ));
+    }
+
+    #[test]
+    fn activate_routes_each_row_to_its_action() {
+        let mut cfg = defaults();
+        assert_eq!(
+            activate_cfg(&mut cfg, SEC_ESTANTE, 2),
+            RowAction::RenameRoms
+        );
+        assert_eq!(
+            activate_cfg(&mut cfg, SEC_SISTEMA, 0),
+            RowAction::CoreDownload
+        );
+        for row in [RA_ROW_USER, RA_ROW_TOKEN, RA_ROW_SENHA] {
+            assert_eq!(
+                activate_cfg(&mut cfg, SEC_CONQUISTAS, row),
+                RowAction::EditRa(row)
+            );
+        }
+        assert_eq!(
+            activate_cfg(&mut cfg, SEC_CONQUISTAS, 3),
+            RowAction::LoginTest
+        );
+        // Nenhuma dessas mexeu no cfg.
+        assert_eq!(cfg.to_toml(), defaults().to_toml());
+        // A seção de controles tem tela própria: aqui é no-op.
+        assert_eq!(
+            activate_cfg(&mut cfg, SEC_CONTROLES, 0),
+            RowAction::Cfg(RowEffect::None)
+        );
+        assert_eq!(cfg.to_toml(), defaults().to_toml());
+    }
+
+    #[test]
+    fn activate_toggles_flip_and_flip_back() {
+        type Toggle = (usize, usize, fn(&Config) -> bool);
+        let cases: &[Toggle] = &[
+            (SEC_JOGO, 1, |c| c.blow_mic),
+            (SEC_ESTANTE, 1, |c| c.night_pick),
+            (SEC_SISTEMA, 1, |c| c.check_updates_on_start),
+            (SEC_CONQUISTAS, 4, |c| c.ra_hardcore),
+            (SEC_IMAGEM, 0, |c| c.fullscreen),
+            (SEC_IMAGEM, 1, |c| c.tv_speaker),
+            (SEC_IMAGEM, 2, |c| c.hiss_on_static),
+            (SEC_IMAGEM, 3, |c| c.flyback_whine),
+            (SEC_IMAGEM, 4, |c| c.burn_in),
+        ];
+        for &(sec, row, get) in cases {
+            let mut cfg = defaults();
+            let before = get(&cfg);
+            activate_cfg(&mut cfg, sec, row);
+            assert_ne!(get(&cfg), before, "seção {sec}, linha {row}");
+            activate_cfg(&mut cfg, sec, row);
+            assert_eq!(get(&cfg), before, "seção {sec}, linha {row} volta");
+            // O mesmo toggle pelas setas, para os dois lados.
+            adjust_cfg(&mut cfg, sec, row, true);
+            assert_ne!(get(&cfg), before);
+            adjust_cfg(&mut cfg, sec, row, false);
+            assert_eq!(get(&cfg), before);
+        }
+    }
+
+    #[test]
+    fn picture_rows_report_what_the_cabinet_must_hear() {
+        let mut cfg = defaults();
+        assert_eq!(flip_picture_cfg(&mut cfg, 0), RowEffect::Fullscreen);
+        assert_eq!(flip_picture_cfg(&mut cfg, 2), RowEffect::Hiss);
+        for row in [1, 3, 4, 5, 6] {
+            assert_eq!(
+                flip_picture_cfg(&mut cfg, row),
+                RowEffect::Tv,
+                "linha {row}"
+            );
+        }
+        let snapshot = cfg.to_toml();
+        assert_eq!(flip_picture_cfg(&mut cfg, 7), RowEffect::None);
+        assert_eq!(cfg.to_toml(), snapshot, "linha fora da seção não muda nada");
+    }
+
+    #[test]
+    fn arrows_step_multi_value_rows_both_ways() {
+        let mut cfg = defaults();
+        let start = cfg.bad_contact;
+        assert_eq!(adjust_cfg(&mut cfg, SEC_JOGO, 0, true), RowEffect::None);
+        assert_eq!(cfg.bad_contact, start.cycle());
+        adjust_cfg(&mut cfg, SEC_JOGO, 0, false);
+        assert_eq!(cfg.bad_contact, start);
+        adjust_cfg(&mut cfg, SEC_JOGO, 0, false);
+        assert_eq!(cfg.bad_contact, start.cycle_back());
+
+        let look = cfg.screen_look;
+        assert_eq!(adjust_cfg(&mut cfg, SEC_IMAGEM, 5, true), RowEffect::Tv);
+        assert_eq!(cfg.screen_look, look.cycle());
+        assert_eq!(adjust_cfg(&mut cfg, SEC_IMAGEM, 5, false), RowEffect::Tv);
+        assert_eq!(cfg.screen_look, look);
+
+        let lines = cfg.screen_lines;
+        assert_eq!(adjust_cfg(&mut cfg, SEC_IMAGEM, 6, false), RowEffect::Tv);
+        assert_eq!(cfg.screen_lines, lines.cycle_back());
+        adjust_cfg(&mut cfg, SEC_IMAGEM, 6, true);
+        assert_eq!(cfg.screen_lines, lines);
+
+        let theme = cfg.shelf_theme;
+        adjust_cfg(&mut cfg, SEC_ESTANTE, 0, true);
+        assert_eq!(cfg.shelf_theme, theme.cycle());
+        assert_eq!(
+            activate_cfg(&mut cfg, SEC_ESTANTE, 0),
+            RowAction::Cfg(RowEffect::None)
+        );
+        assert_eq!(cfg.shelf_theme, theme.cycle().cycle());
+    }
+
+    #[test]
+    fn language_row_cycles_and_asks_for_a_live_switch() {
+        let mut cfg = defaults();
+        assert_eq!(cfg.lang, LangOpt::En);
+        assert_eq!(adjust_cfg(&mut cfg, SEC_SISTEMA, 2, true), RowEffect::Lang);
+        assert_eq!(cfg.lang, LangOpt::Pt);
+        assert_eq!(
+            activate_cfg(&mut cfg, SEC_SISTEMA, 2),
+            RowAction::Cfg(RowEffect::Lang)
+        );
+        assert_eq!(cfg.lang, LangOpt::En);
+    }
+
+    #[test]
+    fn rows_without_a_horizontal_feel_ignore_the_arrows() {
+        let mut cfg = defaults();
+        let snapshot = cfg.to_toml();
+        for (sec, row) in [
+            (SEC_ESTANTE, 2),
+            (SEC_SISTEMA, 0),
+            (SEC_CONQUISTAS, RA_ROW_USER),
+            (SEC_CONQUISTAS, 3),
+            (SEC_CONTROLES, 0),
+            (99, 0),
+        ] {
+            for right in [true, false] {
+                assert_eq!(adjust_cfg(&mut cfg, sec, row, right), RowEffect::None);
+            }
+        }
+        assert_eq!(cfg.to_toml(), snapshot);
     }
 }

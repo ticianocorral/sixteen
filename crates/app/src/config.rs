@@ -683,10 +683,12 @@ pub(crate) fn write_config_private(path: &std::path::Path, contents: &str) -> st
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn defaults() -> Config {
+    /// Um `Config` com os padrões de fábrica, sem tocar no disco — também
+    /// usado pelos testes de outras telas (`settings`).
+    pub(crate) fn defaults() -> Config {
         Config {
             fullscreen: false,
             lang: LangOpt::En,

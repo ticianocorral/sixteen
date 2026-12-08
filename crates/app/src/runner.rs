@@ -3421,4 +3421,614 @@ mod tests {
         assert_ne!(sram_aside_path(&srm), srm);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // --- Funções puras do painel / menus -------------------------------
+
+    #[test]
+    fn osd_badge_id_is_stable_and_lives_in_its_own_namespace() {
+        use super::osd_badge_id;
+        let a = osd_badge_id("12345");
+        assert_eq!(a, osd_badge_id("12345"), "mesmo badge, mesmo id");
+        assert_ne!(a, osd_badge_id("12346"));
+        // O bit alto marca o espaço dos badges — nunca colide com os ids
+        // sha1 das artes, que o deixam como vier.
+        for name in ["", "0", "12345", "badge_lock"] {
+            assert_ne!(osd_badge_id(name) & 0x8000_0000_0000_0000, 0);
+        }
+    }
+
+    #[test]
+    fn map_format_covers_every_core_pixel_format() {
+        use super::{map_format, PlatFormat};
+        assert_eq!(map_format(EmuFormat::Rgb565), PlatFormat::Rgb565);
+        assert_eq!(map_format(EmuFormat::Rgb1555), PlatFormat::Rgb1555);
+        assert_eq!(map_format(EmuFormat::Xrgb8888), PlatFormat::Xrgb8888);
+    }
+
+    #[test]
+    fn sanitize_dir_name_handles_controls_and_multibyte_cuts() {
+        use super::sanitize_dir_name;
+        assert_eq!(sanitize_dir_name(""), "___");
+        assert_eq!(sanitize_dir_name("   "), "___");
+        assert_eq!(sanitize_dir_name("a\tb\nc"), "a_b_c");
+        assert_eq!(sanitize_dir_name(r#"a\b*c<d>e|f"#), "a_b_c_d_e_f");
+        // 199 bytes ASCII + "ã" (2 bytes) estoura 200 no meio do caractere:
+        // o corte recua para a fronteira e nunca deixa UTF-8 quebrado.
+        let long = format!("{}ã", "x".repeat(199));
+        let cut = sanitize_dir_name(&long);
+        assert_eq!(cut, "x".repeat(199));
+        // O corte que termina em ponto/espaço também é aparado.
+        let dotted = format!("{}. ...zzz", "y".repeat(195));
+        assert_eq!(sanitize_dir_name(&dotted), "y".repeat(195));
+    }
+
+    #[test]
+    fn sram_aside_path_stays_next_to_the_original() {
+        use super::sram_aside_path;
+        let srm = std::path::Path::new("/saves/Jogo/sram.srm");
+        let aside = sram_aside_path(srm);
+        assert_eq!(aside.parent(), srm.parent());
+        assert_ne!(aside.file_name(), srm.file_name());
+    }
+
+    fn ago(d: std::time::Duration) -> std::time::Instant {
+        std::time::Instant::now()
+            .checked_sub(d)
+            .expect("relógio monotônico cedo demais para o teste")
+    }
+
+    #[test]
+    fn flash_windows_expire() {
+        use super::{flashed, reset_pressed, PanelButton};
+        use std::collections::HashMap;
+        use std::time::Duration;
+        let mut flash = HashMap::new();
+        assert!(!flashed(&flash, PanelButton::SaveState));
+        assert!(!reset_pressed(&flash));
+
+        flash.insert(PanelButton::SaveState, std::time::Instant::now());
+        flash.insert(PanelButton::Reset, std::time::Instant::now());
+        assert!(flashed(&flash, PanelButton::SaveState));
+        assert!(reset_pressed(&flash));
+        // Só o botão que piscou.
+        assert!(!flashed(&flash, PanelButton::LoadState));
+
+        // O Reset volta antes do "feito!" (mola mais curta).
+        flash.insert(PanelButton::Reset, ago(Duration::from_millis(500)));
+        assert!(!reset_pressed(&flash));
+        assert!(flashed(&flash, PanelButton::Reset));
+
+        flash.insert(PanelButton::SaveState, ago(Duration::from_secs(5)));
+        assert!(!flashed(&flash, PanelButton::SaveState));
+    }
+
+    #[test]
+    fn command_rows_follow_achievements_pins_and_flashes() {
+        use super::{command_rows, PanelButton};
+        use std::collections::HashMap;
+        let buttons = |rows: &[(PanelButton, String)]| -> Vec<PanelButton> {
+            rows.iter().map(|(b, _)| *b).collect()
+        };
+        let none = HashMap::new();
+
+        let plain = command_rows(&none, false, false);
+        assert_eq!(
+            buttons(&plain),
+            vec![
+                PanelButton::Notebook,
+                PanelButton::PrintScreen,
+                PanelButton::SaveState,
+                PanelButton::LoadState
+            ]
+        );
+        let with_ra = command_rows(&none, true, false);
+        assert_eq!(with_ra.len(), plain.len() + 1);
+        assert_eq!(with_ra[1].0, PanelButton::Achievements);
+
+        // Os 15 fixados trocam o rótulo do Print (e um flash não o esconde).
+        let pinned = command_rows(&none, false, true);
+        assert_ne!(pinned[1].1, plain[1].1);
+        let mut flash = HashMap::new();
+        flash.insert(PanelButton::PrintScreen, std::time::Instant::now());
+        assert_eq!(command_rows(&flash, false, true)[1].1, pinned[1].1);
+
+        // O flash acrescenta ao rótulo base, só no botão que disparou.
+        flash.insert(PanelButton::SaveState, std::time::Instant::now());
+        let flashed = command_rows(&flash, false, false);
+        assert_ne!(flashed[2].1, plain[2].1);
+        assert!(flashed[2].1.starts_with(&plain[2].1));
+        assert_eq!(flashed[3].1, plain[3].1);
+    }
+
+    #[test]
+    fn every_menu_act_maps_to_its_panel_event() {
+        use super::{menu_act_events, MenuAct};
+        use sixteen_platform::UiEvent;
+        for powered in [true, false] {
+            assert_eq!(
+                menu_act_events(MenuAct::Save, powered),
+                vec![UiEvent::OpenSaveModal]
+            );
+            assert_eq!(
+                menu_act_events(MenuAct::Load, powered),
+                vec![UiEvent::OpenLoadModal]
+            );
+            assert_eq!(
+                menu_act_events(MenuAct::Print, powered),
+                vec![UiEvent::OpenPrintModal]
+            );
+            assert_eq!(
+                menu_act_events(MenuAct::Notes, powered),
+                vec![UiEvent::TogglePause]
+            );
+            assert_eq!(
+                menu_act_events(MenuAct::Achievements, powered),
+                vec![UiEvent::OpenAchievementsModal]
+            );
+            assert_eq!(
+                menu_act_events(MenuAct::Reset, powered),
+                vec![UiEvent::Reset]
+            );
+            assert_eq!(
+                menu_act_events(MenuAct::Power, powered),
+                vec![UiEvent::Quit]
+            );
+            assert_eq!(
+                menu_act_events(MenuAct::QuitApp, powered),
+                vec![UiEvent::CloseRequested]
+            );
+        }
+    }
+
+    #[test]
+    fn game_menu_always_ends_with_power_eject_quit() {
+        use super::{game_menu_rows, MenuAct};
+        for powered in [true, false] {
+            for genius in [true, false] {
+                for ra in [true, false] {
+                    let rows = game_menu_rows(powered, genius, ra);
+                    let acts: Vec<MenuAct> = rows.iter().map(|(a, _)| *a).collect();
+                    assert_eq!(acts[0], MenuAct::Continue);
+                    assert_eq!(
+                        acts[acts.len() - 3..],
+                        [MenuAct::Power, MenuAct::Eject, MenuAct::QuitApp]
+                    );
+                    assert!(rows.iter().all(|(_, l)| !l.is_empty()));
+                }
+            }
+        }
+        // O rótulo de Power diz o que vai acontecer.
+        let power = |p| {
+            game_menu_rows(p, false, false)
+                .into_iter()
+                .find(|(a, _)| *a == MenuAct::Power)
+                .unwrap()
+                .1
+        };
+        assert_ne!(power(true), power(false));
+        // Ligado e sem Genius: tudo, com Conquistas antes do Reset.
+        let full: Vec<MenuAct> = game_menu_rows(true, false, true)
+            .into_iter()
+            .map(|(a, _)| a)
+            .collect();
+        assert_eq!(full.len(), 10);
+        let pos = |a| full.iter().position(|x| *x == a).unwrap();
+        assert!(pos(MenuAct::Achievements) < pos(MenuAct::Reset));
+    }
+
+    #[test]
+    fn book_pad_maps_every_button_once() {
+        use super::book_pad_events;
+        use sixteen_platform::padnav::bit;
+        use sixteen_platform::UiEvent;
+        let cases = [
+            (bit::LEFT, UiEvent::NotePrev),
+            (bit::RIGHT, UiEvent::NoteNext),
+            (bit::LB, UiEvent::TextPrev),
+            (bit::RB, UiEvent::TextNext),
+            (bit::X, UiEvent::NotePinToggle),
+            (bit::Y, UiEvent::NoteNameStart),
+            (bit::START, UiEvent::NoteWriteStart),
+            (bit::SELECT, UiEvent::TextPinToggle),
+            (bit::B, UiEvent::TogglePause),
+        ];
+        for (b, e) in cases {
+            assert_eq!(book_pad_events(b), vec![e]);
+        }
+        assert!(book_pad_events(0).is_empty());
+        assert!(book_pad_events(bit::UP | bit::DOWN | bit::A).is_empty());
+        assert_eq!(book_pad_events(u16::MAX).len(), cases.len());
+    }
+
+    #[test]
+    fn note_edit_limits_and_headings() {
+        use super::{NoteEdit, NOTE_CHAR_LIMIT, SLOT_NAME_LIMIT};
+        assert_eq!(NoteEdit::None.limit(), 0);
+        assert_eq!(NoteEdit::None.heading(), "");
+        assert_eq!(NoteEdit::Text.limit(), NOTE_CHAR_LIMIT);
+        assert_eq!(NoteEdit::SlotName.limit(), SLOT_NAME_LIMIT);
+        assert_eq!(NoteEdit::PrintName(7).limit(), SLOT_NAME_LIMIT);
+        for e in [NoteEdit::Text, NoteEdit::SlotName, NoteEdit::PrintName(1)] {
+            assert!(!e.heading().is_empty());
+        }
+        assert_ne!(NoteEdit::Text.heading(), NoteEdit::SlotName.heading());
+    }
+
+    // --- Relógio da sessão, áudio sintetizado --------------------------
+
+    #[test]
+    fn session_clock_counts_only_powered_spans() {
+        use super::SessionClock;
+        use std::time::Duration;
+        let mut off = SessionClock::new(false);
+        assert_eq!(off.now(), Duration::ZERO);
+        assert_eq!(off.stop(), Duration::ZERO);
+
+        let mut clock = SessionClock::new(true);
+        std::thread::sleep(Duration::from_millis(15));
+        let first = clock.stop();
+        assert!(first >= Duration::from_millis(15));
+        // Desligado: o tempo não anda e um segundo stop não soma nada.
+        std::thread::sleep(Duration::from_millis(10));
+        assert_eq!(clock.now(), first);
+        assert_eq!(clock.stop(), first);
+        // Religou: o trecho novo soma ao banco.
+        clock.start();
+        std::thread::sleep(Duration::from_millis(15));
+        assert!(clock.now() >= first + Duration::from_millis(15));
+        assert!(clock.stop() >= first + Duration::from_millis(15));
+    }
+
+    #[test]
+    fn noise_frame_is_stereo_bounded_and_reuses_the_buffer() {
+        use super::noise_frame;
+        let mut rng = crate::contato::Rng::new(42);
+        let mut buf = vec![1i16; 999];
+        noise_frame(&mut rng, 100, 4000, &mut buf);
+        assert_eq!(buf.len(), 200, "o buffer é limpo e reaproveitado");
+        for pair in buf.chunks(2) {
+            assert_eq!(pair[0], pair[1], "mono duplicado nos dois canais");
+            assert!(pair[0].unsigned_abs() <= 4000);
+        }
+        assert!(buf.iter().any(|&s| s != 0), "chiado, não silêncio");
+
+        noise_frame(&mut rng, 50, 0, &mut buf);
+        assert_eq!(buf.len(), 100);
+        assert!(buf.iter().all(|&s| s == 0), "amplitude zero é silêncio");
+
+        // A amplitude máxima que os bursts usam (8000) fica dentro dela.
+        noise_frame(&mut rng, 500, 8000, &mut buf);
+        assert!(buf.iter().all(|&s| s.unsigned_abs() <= 8000));
+    }
+
+    // --- SRAM -----------------------------------------------------------
+
+    #[test]
+    fn flush_sram_writes_only_changes_and_retries_after_failure() {
+        use super::flush_sram;
+        let dir = scratch_dir("flush-sram");
+        let path = dir.join("sram.srm");
+        let mut last = None;
+
+        // Sem SRAM (jogo sem bateria): nada a gravar.
+        flush_sram(&path, &mut last, None);
+        assert!(!path.exists());
+        assert_eq!(last, None);
+
+        flush_sram(&path, &mut last, Some(vec![1, 2, 3]));
+        assert_eq!(std::fs::read(&path).unwrap(), vec![1, 2, 3]);
+        assert_eq!(last, Some(vec![1, 2, 3]));
+
+        // Igual à última gravação: não toca no disco.
+        std::fs::remove_file(&path).unwrap();
+        flush_sram(&path, &mut last, Some(vec![1, 2, 3]));
+        assert!(!path.exists());
+
+        // Falha de escrita (pasta que não existe): `last` fica como estava,
+        // para o próximo flush tentar de novo.
+        let bad = dir.join("nao-existe").join("sram.srm");
+        flush_sram(&bad, &mut last, Some(vec![9]));
+        assert_eq!(last, Some(vec![1, 2, 3]));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // --- Cheats ---------------------------------------------------------
+
+    #[test]
+    fn cheat_state_tolerates_short_long_and_garbled_files() {
+        let dir = scratch_dir("cheats-garbled");
+        let path = dir.join("cheats.txt");
+
+        std::fs::write(&path, "1\n").unwrap();
+        assert_eq!(load_cheat_state(&path, 3), vec![true, false, false]);
+
+        std::fs::write(&path, "0\n1\n1\n1\n1\n").unwrap();
+        assert_eq!(load_cheat_state(&path, 2), vec![false, true]);
+
+        std::fs::write(&path, " 1 \nsim\ntrue\n1").unwrap();
+        assert_eq!(load_cheat_state(&path, 4), vec![true, false, false, true]);
+
+        assert_eq!(load_cheat_state(&path, 0), Vec::<bool>::new());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cheat_rows_pair_descriptions_with_state_and_append_customs() {
+        use super::{all_cheat_rows, cheat_rows};
+        use crate::genius::Custom;
+        use sixteen_domain::CheatDef;
+        let defs = [
+            CheatDef {
+                desc: "Vidas infinitas",
+                code: "7E0DBE:63",
+            },
+            CheatDef {
+                desc: "Começa no mundo 8",
+                code: "7E1F2E:08",
+            },
+        ];
+        assert_eq!(
+            cheat_rows(&defs, &[true, false]),
+            vec![
+                ("Vidas infinitas".to_string(), true),
+                ("Começa no mundo 8".to_string(), false)
+            ]
+        );
+        // Estado mais curto que a lista: só as linhas que têm estado.
+        assert_eq!(cheat_rows(&defs, &[true]).len(), 1);
+
+        let customs = [Custom {
+            code: "DD32-6DAD".to_string(),
+            on: true,
+        }];
+        let all = all_cheat_rows(&defs, &[false, false], &customs);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[2], ("DD32-6DAD".to_string(), true));
+        assert_eq!(all_cheat_rows(&[], &[], &[]), vec![]);
+    }
+
+    // --- Slots de save/load ---------------------------------------------
+
+    #[test]
+    fn save_and_load_slot_rows_reflect_what_is_on_disk() {
+        use super::{load_slot_rows, save_slot_rows, SLOTS};
+        let dir = scratch_dir("slot-rows");
+        std::fs::create_dir_all(game_dir(&dir, "Jogo")).unwrap();
+        std::fs::write(state_file(&dir, "Jogo", 3), b"x").unwrap();
+
+        let save = save_slot_rows(&dir, "Jogo");
+        let load = load_slot_rows(&dir, "Jogo");
+        assert_eq!(save.len(), SLOTS as usize);
+        assert_eq!(load.len(), SLOTS as usize);
+        // Salvar: todo slot vale (sobrescreve). Carregar: só os cheios.
+        assert!(save.iter().all(|(_, on)| *on));
+        for (i, (label, on)) in load.iter().enumerate() {
+            assert_eq!(*on, i == 3, "slot {i}");
+            assert!(label.contains(&i.to_string()));
+        }
+        // O rótulo de um slot cheio é igual nas duas listas e difere do vazio.
+        assert_eq!(save[3].0, load[3].0);
+        assert_ne!(save[3].0, save[4].0.replace('4', "3"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // --- Livro de anotações: metadados dos slots ------------------------
+
+    #[test]
+    fn notes_meta_defaults_round_trips_and_survives_garbage() {
+        use super::{
+            all_slots_pinned, load_notes_meta, notes_meta_path, save_notes_meta, NotesMeta,
+            SlotMeta, NOTE_SLOTS,
+        };
+        let dir = scratch_dir("notes-meta");
+        // Nada no disco: tudo solto e sem legenda.
+        let meta = load_notes_meta(&dir, "Jogo");
+        assert!(!meta.slot(1).pinned && meta.slot(1).label.is_empty());
+        assert!(!meta.text_slot(15).pinned);
+        assert!(!all_slots_pinned(&meta));
+
+        let mut meta = NotesMeta::default();
+        meta.slots.insert(
+            2,
+            SlotMeta {
+                pinned: true,
+                label: "senha fase 3".into(),
+            },
+        );
+        meta.text_slots.insert(
+            5,
+            SlotMeta {
+                pinned: true,
+                label: String::new(),
+            },
+        );
+        save_notes_meta(&dir, "Jogo", &meta);
+        let back = load_notes_meta(&dir, "Jogo");
+        assert!(back.slot(2).pinned);
+        assert_eq!(back.slot(2).label, "senha fase 3");
+        assert!(back.text_slot(5).pinned);
+        assert!(!back.text_slot(2).pinned, "foto e texto não se misturam");
+
+        // JSON corrompido = nada fixado, nunca erro.
+        std::fs::write(notes_meta_path(&dir, "Jogo"), "{ nope").unwrap();
+        assert!(!load_notes_meta(&dir, "Jogo").slot(2).pinned);
+
+        // Campos ausentes viram o padrão (`#[serde(default)]`).
+        std::fs::write(
+            notes_meta_path(&dir, "Jogo"),
+            r#"{"slots":{"1":{"pinned":true}}}"#,
+        )
+        .unwrap();
+        let partial = load_notes_meta(&dir, "Jogo");
+        assert!(partial.slot(1).pinned);
+        assert_eq!(partial.slot(1).label, "");
+
+        // Todos os 15 fixados.
+        let mut full = NotesMeta::default();
+        for s in 1..=NOTE_SLOTS {
+            full.slots.insert(
+                s,
+                SlotMeta {
+                    pinned: true,
+                    label: String::new(),
+                },
+            );
+        }
+        assert!(all_slots_pinned(&full));
+        full.slots.remove(&NOTE_SLOTS);
+        assert!(!all_slots_pinned(&full));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn print_slot_rows_disable_pinned_slots() {
+        use super::{print_slot_rows, NotesMeta, SlotMeta, NOTE_SLOTS};
+        let dir = scratch_dir("print-rows");
+        let frame = EmuFrame {
+            width: 1,
+            height: 1,
+            pitch: 2,
+            format: EmuFormat::Rgb565,
+            pixels: vec![0, 0],
+        };
+        save_note_image(&dir, "Jogo", 4, &frame).unwrap();
+        let mut meta = NotesMeta::default();
+        meta.slots.insert(
+            9,
+            SlotMeta {
+                pinned: true,
+                label: String::new(),
+            },
+        );
+        let rows = print_slot_rows(&dir, "Jogo", &meta);
+        assert_eq!(rows.len(), NOTE_SLOTS as usize);
+        for (i, (_, enabled)) in rows.iter().enumerate() {
+            assert_eq!(*enabled, i + 1 != 9, "slot {}", i + 1);
+        }
+        // Cheio, vazio e fixado têm rótulos diferentes entre si.
+        let (filled, empty, pinned) = (&rows[3].0, &rows[4].0, &rows[8].0);
+        assert_eq!(filled, "Slot 4");
+        assert_ne!(empty, "Slot 5");
+        assert_ne!(pinned, "Slot 9");
+        assert_ne!(empty.replace('5', "9"), *pinned);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // --- Imagens --------------------------------------------------------
+
+    #[test]
+    fn frame_to_rgb8_decodes_rgb1555_and_xrgb8888_and_honours_pitch() {
+        // RGB1555: vermelho, verde, azul puros (5 bits cada).
+        let px: [u16; 3] = [0x7C00, 0x03E0, 0x001F];
+        let mut pixels = Vec::new();
+        for p in px {
+            pixels.extend_from_slice(&p.to_le_bytes());
+        }
+        let img = frame_to_rgb8(&EmuFrame {
+            width: 3,
+            height: 1,
+            pitch: 6,
+            format: EmuFormat::Rgb1555,
+            pixels,
+        });
+        assert_eq!(img.get_pixel(0, 0).0, [255, 0, 0]);
+        assert_eq!(img.get_pixel(1, 0).0, [0, 255, 0]);
+        assert_eq!(img.get_pixel(2, 0).0, [0, 0, 255]);
+
+        // XRGB8888 (B, G, R, X), duas linhas com 4 bytes de sobra cada — a
+        // sobra do pitch nunca vira pixel.
+        let pixels = vec![
+            10, 20, 30, 0, 0xEE, 0xEE, 0xEE, 0xEE, //
+            40, 50, 60, 0, 0xEE, 0xEE, 0xEE, 0xEE,
+        ];
+        let img = frame_to_rgb8(&EmuFrame {
+            width: 1,
+            height: 2,
+            pitch: 8,
+            format: EmuFormat::Xrgb8888,
+            pixels,
+        });
+        assert_eq!(img.dimensions(), (1, 2));
+        assert_eq!(img.get_pixel(0, 0).0, [30, 20, 10]);
+        assert_eq!(img.get_pixel(0, 1).0, [60, 50, 40]);
+    }
+
+    #[test]
+    fn note_thumb_decodes_saved_prints_within_the_box() {
+        use super::{decode_art, note_thumb};
+        let dir = scratch_dir("note-thumb");
+        assert!(note_thumb(&dir, "Jogo", 1, 64).is_none(), "slot vazio");
+
+        let frame = EmuFrame {
+            width: 256,
+            height: 224,
+            pitch: 512,
+            format: EmuFormat::Rgb565,
+            pixels: vec![0xFF; 512 * 224],
+        };
+        save_note_image(&dir, "Jogo", 1, &frame).unwrap();
+        let (w, h, rgba) = note_thumb(&dir, "Jogo", 1, 64).unwrap();
+        assert!(w <= 64 && h <= 64 && w == 64, "{w}x{h}");
+        assert_eq!(rgba.len(), (w * h * 4) as usize);
+        assert_eq!(&rgba[..4], &[255, 255, 255, 255], "branco, opaco");
+
+        // Um arquivo que não é imagem: erro no decode, `None` no thumb.
+        std::fs::write(note_slot_path(&dir, "Jogo", 2), b"not a png").unwrap();
+        assert!(note_thumb(&dir, "Jogo", 2, 64).is_none());
+        assert!(decode_art(&note_slot_path(&dir, "Jogo", 2), 64).is_err());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // --- Tempo de jogo e migração das notas -----------------------------
+
+    #[test]
+    fn corrupt_playtime_reads_as_zero_and_is_overwritten() {
+        let dir = scratch_dir("playtime-corrupt");
+        std::fs::create_dir_all(game_dir(&dir, "Jogo")).unwrap();
+        std::fs::write(game_dir(&dir, "Jogo").join("playtime.txt"), "abc").unwrap();
+        assert_eq!(total_playtime_secs(&dir, "Jogo"), 0);
+        add_playtime(&dir, "Jogo", 5);
+        assert_eq!(total_playtime_secs(&dir, "Jogo"), 5);
+        // Espaços e quebra de linha em volta do número são tolerados.
+        std::fs::write(game_dir(&dir, "Jogo").join("playtime.txt"), " 42\n").unwrap();
+        assert_eq!(total_playtime_secs(&dir, "Jogo"), 42);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rom_title_without_a_stem_is_a_placeholder() {
+        assert_eq!(rom_title(std::path::Path::new("/")), "???");
+        assert_eq!(rom_title(std::path::Path::new("jogo.v1.sfc")), "jogo.v1");
+    }
+
+    #[test]
+    fn legacy_migration_caps_at_fifteen_slots_and_skips_blank_logs() {
+        use super::NOTE_SLOTS;
+        let dir = scratch_dir("notes-migrate-cap");
+        std::fs::create_dir_all(note_dir(&dir, "Jogo")).unwrap();
+
+        // Só linhas em branco: nada migra.
+        std::fs::write(legacy_note_text_path(&dir, "Jogo"), "\n\n   \n\n").unwrap();
+        migrate_legacy_text_notes(&dir, "Jogo");
+        assert_eq!(read_text_slot(&dir, "Jogo", 1), None);
+
+        let pages: Vec<String> = (1..=20).map(|i| format!("pagina {i}")).collect();
+        std::fs::write(legacy_note_text_path(&dir, "Jogo"), pages.join("\n\n")).unwrap();
+        migrate_legacy_text_notes(&dir, "Jogo");
+        for s in 1..=NOTE_SLOTS {
+            assert_eq!(read_text_slot(&dir, "Jogo", s), Some(format!("pagina {s}")));
+        }
+        assert!(!note_text_slot_path(&dir, "Jogo", 16).exists());
+
+        // Sem notas.txt nenhum: no-op silencioso.
+        migrate_legacy_text_notes(&dir, "Outro");
+        assert!(!note_dir(&dir, "Outro").exists());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
