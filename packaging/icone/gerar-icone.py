@@ -80,6 +80,27 @@ def recortar_marca():
     return m.crop(m.getbbox())
 
 
+def recortar_faixa():
+    """A faixa "RETROCONSOLE SYSTEM" da logo: vermelha com as letras brancas.
+    As letras são buracos na logo e os miolos de R, O etc. são ilhas
+    vermelhas soltas, então vale todo o alfa da região, sobre branco."""
+    im = Image.open(LOGO).convert("RGBA")
+    alfa = np.array(im)[:, :, 3]
+    arr = np.array(im)
+    vermelho = (arr[:, :, 0] > 150) & (arr[:, :, 1] < 110) & (alfa > 100)
+    linhas = np.where(vermelho.any(axis=1))[0]
+    topo = linhas[linhas > 705][0]
+    base = linhas.max() + 1
+    cols = np.where(vermelho[topo:base].any(axis=0))[0]
+    caixa = (cols.min(), topo, cols.max() + 1, base)
+    vermelho_a = Image.fromarray(alfa).crop(caixa)
+    out = Image.new("RGBA", vermelho_a.size, (255, 255, 255, 255))
+    verm = Image.new("RGBA", vermelho_a.size, VERMELHO + (255,))
+    verm.putalpha(vermelho_a)
+    out.alpha_composite(verm)
+    return out
+
+
 def pintar(mascara, cor, altura=None, largura=None):
     if altura:
         largura = round(mascara.width * altura / mascara.height)
@@ -131,7 +152,7 @@ def icone():
     vermelha da logo embaixo (como o ícone do macOS: quadrado arredondado)."""
     letra_s = recortar((200, 300))
     letra_n = recortar((2300, 363))
-    faixa = recortar((30, 800))
+    faixa = recortar_faixa()
 
     # Quadrado arredondado ocupando ~824/1024, a grade de ícones do macOS.
     lado = k(824)
@@ -152,7 +173,7 @@ def icone():
 
     interno = lado - 2 * k(70)
     # Faixa "RETROCONSOLE SYSTEM" da logo, embaixo, na largura das letras.
-    barra = pintar(faixa, VERMELHO, largura=interno)
+    barra = faixa.resize((interno, round(faixa.height * interno / faixa.width)), Image.LANCZOS)
     barra_y = caixa[3] - k(80) - barra.height
     # S e N na mesma altura, lado a lado, com o respiro da logo entre elas.
     folga = k(14)
