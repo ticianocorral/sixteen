@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Gera o ícone do app — "SN" no estilo da logo: as letras S e N e a faixa
-# "RETROCONSOLE SYSTEM", recortadas da logo oficial (site/assets/console-logo.png)
+# Gera o ícone do app — "SN" no estilo da logo: as letras S e N recortadas
+# da logo oficial (site/assets/console-logo.png)
 # sobre a placa carvão com listras da etiqueta do cartucho — e exporta todos os formatos do pacote. Rodar de dentro desta pasta:
 #   python3 gerar-icone.py
 # Saídas: packaging/icon_1024.png, packaging/macos/AppIcon.icns (via
@@ -80,27 +80,6 @@ def recortar_marca():
     return m.crop(m.getbbox())
 
 
-def recortar_faixa():
-    """A faixa "RETROCONSOLE SYSTEM" da logo: vermelha com as letras brancas.
-    As letras são buracos na logo e os miolos de R, O etc. são ilhas
-    vermelhas soltas, então vale todo o alfa da região, sobre branco."""
-    im = Image.open(LOGO).convert("RGBA")
-    alfa = np.array(im)[:, :, 3]
-    arr = np.array(im)
-    vermelho = (arr[:, :, 0] > 150) & (arr[:, :, 1] < 110) & (alfa > 100)
-    linhas = np.where(vermelho.any(axis=1))[0]
-    topo = linhas[linhas > 705][0]
-    base = linhas.max() + 1
-    cols = np.where(vermelho[topo:base].any(axis=0))[0]
-    caixa = (cols.min(), topo, cols.max() + 1, base)
-    vermelho_a = Image.fromarray(alfa).crop(caixa)
-    out = Image.new("RGBA", vermelho_a.size, (255, 255, 255, 255))
-    verm = Image.new("RGBA", vermelho_a.size, VERMELHO + (255,))
-    verm.putalpha(vermelho_a)
-    out.alpha_composite(verm)
-    return out
-
-
 def pintar(mascara, cor, altura=None, largura=None):
     if altura:
         largura = round(mascara.width * altura / mascara.height)
@@ -148,11 +127,10 @@ def sombra(mascara, desloc, raio, opacidade):
 
 def icone():
     """Placa de app: o fundo carvão com listras da etiqueta do cartucho, as
-    letras "S" e "N" recortadas da logo oficial em vermelho e a faixa
-    vermelha da logo embaixo (como o ícone do macOS: quadrado arredondado)."""
+    letras "S" e "N" recortadas da logo oficial em vermelho, centralizadas
+    (como o ícone do macOS: quadrado arredondado)."""
     letra_s = recortar((200, 300))
     letra_n = recortar((2300, 363))
-    faixa = recortar_faixa()
 
     # Quadrado arredondado ocupando ~824/1024, a grade de ícones do macOS.
     lado = k(824)
@@ -172,12 +150,10 @@ def icone():
     img.alpha_composite(placa)
 
     interno = lado - 2 * k(70)
-    # Faixa "RETROCONSOLE SYSTEM" da logo, embaixo, na largura das letras.
-    barra = faixa.resize((interno, round(faixa.height * interno / faixa.width)), Image.LANCZOS)
-    barra_y = caixa[3] - k(80) - barra.height
-    # S e N na mesma altura, lado a lado, com o respiro da logo entre elas.
+    # S e N na mesma altura, lado a lado, com o respiro da logo entre elas,
+    # centralizadas na placa.
     folga = k(14)
-    alt = barra_y - caixa[1] - k(80) - k(50)
+    alt = lado - 2 * k(80)
     ws = letra_s.width * alt / letra_s.height
     wn = letra_n.width * alt / letra_n.height
     alt = round(alt * min(1, (interno - folga) / (ws + wn)))
@@ -185,10 +161,9 @@ def icone():
     n_img = pintar(letra_n, VERMELHO, altura=alt)
     total = s_img.width + folga + n_img.width
     lx = (S - total) // 2
-    ly = caixa[1] + k(80) + (barra_y - k(50) - caixa[1] - k(80) - alt) // 2
+    ly = (S - alt) // 2
     img.alpha_composite(s_img, (lx, ly))
     img.alpha_composite(n_img, (lx + s_img.width + folga, ly))
-    img.alpha_composite(barra, ((S - barra.width) // 2, barra_y))
 
     # O reflexo do papel brilhante no alto da placa.
     brilho = Image.new("RGBA", (S, S), (0, 0, 0, 0))
