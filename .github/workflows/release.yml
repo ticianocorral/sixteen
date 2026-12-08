@@ -8,6 +8,12 @@ name: Release
 # The core (snes9x_libretro) and ROMs are never bundled — see
 # THIRD-PARTY-NOTICES.md. `sixteen` looks for `--core`, then
 # $SIXTEEN_CORE, then <data dir>/core/snes9x_libretro.{dylib,so,dll}.
+#
+# Before anything is published, the `smoke` job opens every final package
+# on a clean runner of its OS and runs `sixteen --smoke` from inside it
+# (headless SDL, the approved core, the built-in demo ROM, N frames, exit 0).
+# 1.8.1 fixed an AppImage bug that only existed in the package — this is the
+# gate that catches that class of bug before a release goes out.
 
 on:
   push:
@@ -15,8 +21,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to (re)build artifacts for, e.g. v0.3.0"
-        required: true
+        description: "Existing tag to (re)build artifacts for, e.g. v0.3.0 (empty = the branch picked above, smoke only)"
+        required: false
+      publish:
+        description: "Attach the packages to the release (off = build + smoke test only)"
+        type: boolean
+        default: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -130,8 +140,104 @@ jobs:
           name: linux-flatpak
           path: SixteeN-*.flatpak
 
-  publish:
+  # Abre cada pacote final como o jogador abriria — runner limpo, sem
+  # toolchain nem as libs -dev do build — e roda `sixteen --smoke` de
+  # dentro dele. Qualquer pacote que não suba barra o publish.
+  smoke:
+    name: smoke (${{ matrix.package }})
     needs: [macos, windows, linux, linux-flatpak]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: macos-dmg, os: macos-latest }
+          - { package: windows-zip, os: windows-latest }
+          - { package: linux-appimage, os: ubuntu-latest }
+          - { package: linux-flatpak, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+      RUST_BACKTRACE: "1"
+    steps:
+      # Só pelo fetch-core.sh e pelo core_update.rs (tag + SHA-256 do core).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.package }}
+          path: pkg
+      - name: Fetch the approved snes9x core
+        id: core
+        run: |
+          case "$RUNNER_OS/$(uname -m)" in
+            Linux/x86_64)   TRIPLE=x86_64-unknown-linux-gnu ;;
+            macOS/arm64)    TRIPLE=aarch64-apple-darwin ;;
+            macOS/x86_64)   TRIPLE=x86_64-apple-darwin ;;
+            Windows/*)      TRIPLE=x86_64-pc-windows-msvc ;;
+            *) echo "::error::no core for $RUNNER_OS/$(uname -m)"; exit 1 ;;
+          esac
+          TMP="$RUNNER_TEMP"
+          [[ "$RUNNER_OS" == Windows ]] && TMP="$(cygpath -u "$RUNNER_TEMP")"
+          CORE="$(./packaging/smoke/fetch-core.sh "$TRIPLE" "$TMP/core" | tail -1)"
+          # O exe do Windows quer caminho nativo, não /d/a/...
+          [[ "$RUNNER_OS" == Windows ]] && CORE="$(cygpath -m "$CORE")"
+          echo "path=$CORE" >> "$GITHUB_OUTPUT"
+          echo "dir=$(dirname "$CORE")" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke the DMG
+        if: matrix.package == 'macos-dmg'
+        run: |
+          MNT="$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MNT" pkg/*.dmg
+          trap 'hdiutil detach "$MNT" -force || true' EXIT
+          "$MNT/SixteeN.app/Contents/MacOS/sixteen" --smoke --core "${{ steps.core.outputs.path }}"
+
+      - name: Smoke the Windows zip
+        if: matrix.package == 'windows-zip'
+        run: |
+          OUT="$(cygpath -u "$RUNNER_TEMP")/zip"
+          7z x -y -o"$OUT" pkg/*.zip >/dev/null
+          # Release build é GUI (windows_subsystem): rodado pelo bash, ele
+          # herda os pipes, então o log aparece e o exit code chega aqui.
+          "$OUT/SixteeN/sixteen.exe" --smoke --core "${{ steps.core.outputs.path }}"
+
+      - name: Smoke the AppImage
+        if: matrix.package == 'linux-appimage'
+        run: |
+          APPIMAGE_FILE="$(ls pkg/*.AppImage)"
+          chmod +x "$APPIMAGE_FILE"
+          # Runner sem FUSE: o runtime extrai e roda o mesmo payload.
+          "$APPIMAGE_FILE" --appimage-extract-and-run --smoke --core "${{ steps.core.outputs.path }}"
+
+      - name: Smoke the Flatpak
+        if: matrix.package == 'linux-flatpak'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak
+          # Ubuntu 24.04 barra user namespaces sem perfil do AppArmor — e o
+          # bwrap do flatpak precisa deles.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive --bundle pkg/*.flatpak
+          # O app id sai do próprio pacote, não de uma constante aqui.
+          APPID="$(flatpak list --user --app --columns=application | head -1)"
+          echo "app id: $APPID"
+          flatpak run --user \
+            --filesystem="${{ steps.core.outputs.dir }}":ro \
+            --env=SDL_VIDEODRIVER=dummy --env=SDL_AUDIODRIVER=dummy \
+            --env=RUST_BACKTRACE=1 \
+            "$APPID" --smoke --core "${{ steps.core.outputs.path }}"
+
+  publish:
+    needs: [smoke]
+    # workflow_dispatch com publish desligado (ou sem tag) = só build + smoke.
+    if: github.event_name == 'push' || (github.event.inputs.publish == 'true' && github.event.inputs.tag != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write

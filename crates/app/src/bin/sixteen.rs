@@ -60,6 +60,9 @@ struct Args {
     /// shows the first-run setup screen when the core or the DAT is missing.
     debug_idle: bool,
     shot: Option<PathBuf>,
+    /// `--smoke`: o teste de fumaça dos pacotes de release (ver
+    /// `sixteen_app::smoke`) — `Some(quadros)`.
+    smoke: Option<u32>,
 }
 
 fn default_core_path() -> Option<PathBuf> {
@@ -77,6 +80,8 @@ fn parse_args() -> Result<Args> {
     let mut debug_settings = None;
     let mut debug_idle = false;
     let mut shot = None;
+    let mut smoke = false;
+    let mut smoke_frames = sixteen_app::smoke::DEFAULT_FRAMES;
 
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -90,6 +95,12 @@ fn parse_args() -> Result<Args> {
             "--debug-settings" => debug_settings = Some(val()?),
             "--debug-idle-shot" => debug_idle = true,
             "--shot" => shot = Some(val()?.into()),
+            "--smoke" => smoke = true,
+            "--smoke-frames" => {
+                smoke_frames = val()?
+                    .parse()
+                    .map_err(|_| anyhow!("--smoke-frames wants a number"))?
+            }
             "--order" => {
                 order = match val()?.as_str() {
                     "name" => Order::Name,
@@ -118,6 +129,7 @@ fn parse_args() -> Result<Args> {
         debug_settings,
         debug_idle,
         shot,
+        smoke: smoke.then_some(smoke_frames),
     })
 }
 
@@ -125,6 +137,7 @@ const HELP: &str = "sixteen [--core <lib>] [--config sixteen.cfg]\n\
        [--save-dir DIR] [--system-dir DIR] [--notes-dir DIR]\n\
        [--order shelf|name] \n\
        [--debug-settings main|controls --shot out.bmp]\n\
+       [--smoke [--smoke-frames N]]\n\
 \n\
 Idle (TV off) → selector → game → idle, one process. Mouse/gamepad only —\n\
 no keyboard shortcut for anything but gameplay input (D-pad/buttons). The\n\
@@ -152,11 +165,33 @@ Drop ROMs into roms/ and go; no --core/$SIXTEEN_CORE? Use\n\
 the settings screen's \"Núcleo\" to download snes9x automatically, or drop\n\
 it into core/ by hand (not included — non-commercial license, see\n\
 THIRD-PARTY-NOTICES.md). An optional nointro.dat at the root gives games\n\
-their canonical No-Intro name.";
+their canonical No-Intro name.\n\
+\n\
+--smoke: release-package check. Boots SDL, the cabinet window and the core,\n\
+runs the built-in demo ROM for N frames (default 120) through the real game\n\
+loop and exits 0 — non-zero on any failure. Factory config, saves in a temp\n\
+dir; the player's data root is never touched. Meant for CI with\n\
+SDL_VIDEODRIVER=dummy (and SDL_AUDIODRIVER=dummy); needs a core via\n\
+--core, $SIXTEEN_CORE or core/.";
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     install_panic_hook();
+    let args = parse_args()?;
+    // Smoke test dos pacotes de release: antes de qualquer migração, update
+    // pendente ou pasta criada na raiz de dados — só sobe, joga e sai.
+    if let Some(frames) = args.smoke {
+        let core = args
+            .core
+            .clone()
+            .or_else(default_core_path)
+            .ok_or_else(|| {
+                anyhow!("--smoke: no core — pass --core, set $SIXTEEN_CORE or put it in core/")
+            })?;
+        sixteen_app::smoke::run(&core, frames)?;
+        println!("smoke ok: {frames} frames with {}", core.display());
+        return Ok(());
+    }
     // O app mudou de nome (SNES Xperience → SixteeN) — a raiz de dados e o
     // cfg seguem primeiro, antes de qualquer leitura/criação nos caminhos
     // novos (criar pasta bloquearia o rename da raiz).
@@ -169,7 +204,6 @@ fn main() -> Result<()> {
     // pela tela do app vale aqui — substitui o binário/bundle antes de
     // qualquer SDL. Melhor-esforço; falha loga e segue com o atual.
     sixteen_app::update_check::apply_pending_update();
-    let args = parse_args()?;
 
     for dir in [
         sixteen_app::dirs::roms_dir(),

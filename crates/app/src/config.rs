@@ -323,6 +323,13 @@ impl Config {
         Self::load_at(path, required)
     }
 
+    /// Os padrões de fábrica, sem ler arquivo nenhum — o que o
+    /// `sixteen --smoke` usa, para o cfg do jogador (RA, tela cheia,
+    /// controles) não mudar o resultado do teste.
+    pub fn defaults() -> Self {
+        Self::load_at(None, false).expect("defaults never read a file")
+    }
+
     /// O miolo do [`Config::load`]: `required` = o caminho veio do jogador
     /// (`--config`/`SIXTEEN_CONFIG`) e um erro nele é erro; o padrão se
     /// recupera sozinho.
