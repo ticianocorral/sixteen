@@ -1,0 +1,105 @@
+name: Bug report
+description: Something is broken, crashes or behaves unexpectedly.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill in as much as you can.
+
+        **Where are my files?** Everything lives in SixteeN's data folder:
+
+        | Platform | Data folder |
+        | --- | --- |
+        | macOS | `~/Library/Application Support/SixteeN` |
+        | Linux / Steam Deck (AppImage) | `~/.local/share/SixteeN` (or `$XDG_DATA_HOME/SixteeN`) |
+        | Linux (Flatpak) | `~/.var/app/dev.ticianocorral.sixteen/data/SixteeN` |
+        | Windows | the folder that contains `SixteeN.exe` |
+
+        - `crash.log` is at the **root** of that folder (it only exists after a crash).
+        - `sixteen.cfg` is inside the **`config/`** subfolder (unless you start SixteeN with `--config PATH` or `$SIXTEEN_CONFIG`).
+
+        Please do **not** ask for ROMs or report piracy-related issues.
+  - type: input
+    id: version
+    attributes:
+      label: SixteeN version
+      description: The version in the release file name (e.g. `SixteeN-1.9.0-macos.dmg`). Each `crash.log` entry also starts with it (`--- SixteeN (unix ...) v1.9.0`).
+      placeholder: "1.9.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple silicon)
+        - Windows (x86_64)
+        - Linux (AppImage)
+        - Linux (Flatpak)
+        - Steam Deck (Desktop Mode)
+        - Steam Deck (Game Mode)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: "macOS 15.2 / Windows 11 24H2 / SteamOS 3.6 / Ubuntu 24.04"
+  - type: dropdown
+    id: input
+    attributes:
+      label: Input device
+      options:
+        - Gamepad
+        - Keyboard
+        - Mouse
+        - Mixed / not relevant
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the game (title and region) if the bug only happens with a specific ROM.
+      placeholder: |
+        1. Open SixteeN
+        2. Select ...
+        3. Press ...
+        4. See the error
+    validations:
+      required: true
+  - type: textarea
+    id: crash-log
+    attributes:
+      label: crash.log
+      description: If SixteeN crashed or closed by itself, paste the **last** entry of `crash.log` (data folder root). Leave empty if there was no crash.
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: sixteen.cfg
+      description: |
+        Paste the contents of `config/sixteen.cfg`.
+        ⚠️ **Remove your RetroAchievements credentials first**: blank out the values of `ra_user`, `ra_token` and `ra_connect`.
+      render: toml
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots / extra context
+      description: Screenshots, videos or anything else that helps (drag and drop files here).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues and this bug was not reported yet.
+          required: true
+        - label: I removed my RetroAchievements credentials from the pasted `sixteen.cfg`.
