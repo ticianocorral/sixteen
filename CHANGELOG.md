@@ -9,6 +9,14 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ## [Não lançado]
 
+### Adicionado
+
+- Manual em imagens: além do PDF, `assets/manual/<nome da rom>/` pode ter
+  uma imagem por página (`001.jpg`, `002.jpg`...; JPEG, PNG ou BMP, em
+  ordem natural), ou uma imagem só (`<nome da rom>.jpg`). Aparece na aba
+  manual e abre no mesmo leitor do PDF, com a mesma navegação; só as
+  páginas pedidas são decodificadas.
+
 ## [1.9.0] - 2026-11-11
 
 ### Alterado

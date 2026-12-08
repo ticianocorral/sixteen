@@ -1,4 +1,5 @@
-//! Manuais em PDF (plan revision: "colocar suporte para abrir manual pdf /
+//! Manuais em imagens (uma pasta `assets/manual/<nome da rom>/` com
+//! `001.jpg`, `002.jpg`... ou uma imagem só) e em PDF (plan revision: "colocar suporte para abrir manual pdf /
 //! criar pasta para colocar manual / abrir na tv como o back cover com
 //! opção de ver as paginas") — `assets/manual/<nome da rom>.pdf`, aberto
 //! no tubo da estante com navegação de páginas.
@@ -73,8 +74,68 @@ pub enum ManualEv {
     },
 }
 
-/// Quantas páginas o PDF em `path` tem.
+const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "bmp"];
+
+fn is_page_image(p: &Path) -> bool {
+    let hidden = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.'));
+    !hidden
+        && p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| IMAGE_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// Ordenação natural: blocos de dígitos comparam como número (`2` < `10`).
+fn natural_key(s: &str) -> Vec<(u8, u64, String)> {
+    let lower = s.to_lowercase();
+    let mut chars = lower.chars().peekable();
+    let mut out = Vec::new();
+    while let Some(&c) = chars.peek() {
+        let digit = c.is_ascii_digit();
+        let mut run = String::new();
+        while let Some(&c) = chars.peek() {
+            if c.is_ascii_digit() != digit {
+                break;
+            }
+            run.push(c);
+            chars.next();
+        }
+        if digit {
+            out.push((0, run.parse().unwrap_or(u64::MAX), run));
+        } else {
+            out.push((1, 0, run));
+        }
+    }
+    out
+}
+
+/// Manual em imagens: uma pasta com uma imagem por página (`001.jpg`,
+/// `002.jpg`...; JPEG, PNG ou BMP, em ordem natural) ou um arquivo de
+/// imagem só (manual de uma página). `None` = `path` é um PDF (ou não é
+/// manual em imagens).
+pub fn image_pages(path: &Path) -> Option<Vec<PathBuf>> {
+    if path.is_dir() {
+        let mut pages: Vec<PathBuf> = std::fs::read_dir(path)
+            .ok()?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_file() && is_page_image(p))
+            .collect();
+        pages.sort_by_key(|p| natural_key(p.file_name().and_then(|n| n.to_str()).unwrap_or("")));
+        Some(pages)
+    } else if path.is_file() && is_page_image(path) {
+        Some(vec![path.to_path_buf()])
+    } else {
+        None
+    }
+}
+
+/// Quantas páginas o manual em `path` tem (PDF, pasta de imagens ou imagem).
 pub fn page_count(path: &Path) -> Result<usize> {
+    if let Some(pages) = image_pages(path) {
+        return Ok(pages.len());
+    }
     if let Some(n) = with_pdfium(|pdf| {
         pdf.load_pdf_from_file(path, None)
             .map(|doc| doc.pages().len() as usize)
@@ -89,6 +150,26 @@ pub fn page_count(path: &Path) -> Result<usize> {
 /// `None` = página sem imagem embutida (ou ilegível) — o leitor trata como
 /// "página não disponível", não como erro.
 pub fn render_page(path: &Path, page: usize, max: u32) -> Result<Option<PageImage>> {
+    if let Some(pages) = image_pages(path) {
+        let Some(file) = pages.get(page.saturating_sub(1)) else {
+            return Ok(None);
+        };
+        let bytes = std::fs::read(file).with_context(|| format!("lendo {}", file.display()))?;
+        let img = crate::imgutil::decode_limited(&bytes, crate::imgutil::ART_MAX_SIDE)
+            .context("decodificando a página")?;
+        // Só reduz: página menor que o teto fica como está.
+        let img = if img.width() > max || img.height() > max {
+            img.thumbnail(max, max)
+        } else {
+            img
+        }
+        .to_rgba8();
+        return Ok(Some(PageImage {
+            w: img.width(),
+            h: img.height(),
+            rgba: img.into_raw(),
+        }));
+    }
     let rendered = with_pdfium(|pdf| {
         let doc = pdf
             .load_pdf_from_file(path, None)
@@ -428,5 +509,26 @@ mod tests {
         assert!(p1.w > 0 && p1.w <= 2 && p1.h > 0 && p1.h <= 2);
         assert_eq!(p1.rgba.len(), (p1.w * p1.h * 4) as usize);
         assert!(render_page(&path, 3, 2).unwrap().is_none());
+    }
+
+    #[test]
+    fn image_folder_pages_in_natural_order_and_render() {
+        let dir = std::env::temp_dir().join(format!("sixteen-manual-img-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, w) in [("10.png", 8u32), ("2.png", 4), ("1.png", 2)] {
+            image::RgbaImage::new(w, 2).save(dir.join(n)).unwrap();
+        }
+        std::fs::write(dir.join("._1.png"), b"lixo").unwrap();
+        std::fs::write(dir.join("notas.txt"), b"x").unwrap();
+        assert_eq!(page_count(&dir).unwrap(), 3);
+        let widths: Vec<u32> = (1..=3)
+            .map(|p| render_page(&dir, p, 100).unwrap().unwrap().w)
+            .collect();
+        assert_eq!(widths, [2, 4, 8]);
+        assert!(render_page(&dir, 4, 100).unwrap().is_none());
+        // Imagem só = manual de uma página.
+        assert_eq!(page_count(&dir.join("1.png")).unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
