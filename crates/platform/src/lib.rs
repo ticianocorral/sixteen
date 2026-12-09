@@ -12,9 +12,9 @@ pub use audio::{AudioIn, AudioOut};
 pub use cabinet::{
     osk_layout, prepare_art, BlowButton, BlowScene, Cabinet, Dust, FrameRef, HltbBar, HltbBars,
     IgdbSection, Osk, OskAct, OskLayout, OskOutcome, PadFocus, PanelButton, PanelSection, Picture,
-    PixelFormat, PreparedArt, RaStatus, RfAudio, Screen, ScreenLines, ScreenLook, SettingsButton,
+    PixelFormat, PreparedArt, RfAudio, Screen, ScreenLines, ScreenLook, SettingsButton,
     SettingsPanelInfo, ShelfButton, ShelfPanelInfo, TextField, TvControl, TvPower, TvSound,
-    TvSpeaker, UpdateArrow, BRAND, DEMO_BADGE_IMG, RA_LOGO_IMG,
+    TvSpeaker, UpdateArrow, BRAND,
 };
 pub use input::{Input, KeyMap, PadButton, PadMap, UiEvent, MAX_PORTS};
 // The SDL gamepad button enum, for callers that hold a captured press
@@ -973,8 +973,7 @@ impl Platform {
     /// shift/keycode mapping), Backspace, Return (commit), Escape (cancel),
     /// a click (to hit "Salvar"/"Cancelar" or click away) and the field
     /// copy/paste shortcuts (⌘C/⌘V on macOS, Ctrl elsewhere — the one
-    /// thing TextInput events don't carry, and what makes the RA token
-    /// pasteable straight from the browser). Nothing else is read —
+    /// thing TextInput events don't carry). Nothing else is read —
     /// gameplay input stays untouched while a note is open.
     pub fn poll_text_entry(&mut self) -> TextEntryInput {
         use sdl3::keyboard::{Keycode, Mod};

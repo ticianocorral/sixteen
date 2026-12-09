@@ -219,8 +219,18 @@ fn read_json<T: serde::de::DeserializeOwned>(resp: ureq::Response) -> Option<T> 
     serde_json::from_reader(resp.into_reader().take(4 << 20)).ok()
 }
 
-fn parse_version(v: &str) -> Vec<u32> {
-    v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
+/// `MAJOR.MINOR.PATCH` e, depois, se é final: `2.0.0-beta` vem antes de
+/// `2.0.0` (sem isso o "-beta" virava 0 e a 2.0.0 final nunca era oferecida
+/// a quem está na beta).
+fn parse_version(v: &str) -> (Vec<u32>, bool) {
+    let (core, pre) = match v.split_once('-') {
+        Some((core, _)) => (core, true),
+        None => (v, false),
+    };
+    (
+        core.split('.').map(|p| p.parse().unwrap_or(0)).collect(),
+        !pre,
+    )
 }
 
 /// Run both checks and report back on `tx` — but only if there's actually
@@ -673,6 +683,9 @@ mod tests {
         assert!(parse_version("1.0.0") > parse_version("0.99.0"));
         assert!(parse_version("0.9.0") == parse_version("0.9.0"));
         assert!(parse_version("0.9") < parse_version("0.9.1"));
+        assert!(parse_version("2.0.0") > parse_version("2.0.0-beta"));
+        assert!(parse_version("2.0.0-beta") > parse_version("1.9.0"));
+        assert!(parse_version("2.0.1-beta") > parse_version("2.0.0"));
     }
 
     /// Hits the real GitHub API — not run by default (`cargo test` skips

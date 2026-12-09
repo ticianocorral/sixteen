@@ -325,7 +325,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
 
     <p style="margin-top:16px;">
       Um pacote de Rust se chama <b>crate</b>. O SixteeN é um <b>workspace</b> —
-      o monorepo de Rust — com seis crates, cada um com uma responsabilidade:
+      o monorepo de Rust — com cinco crates, cada um com uma responsabilidade:
     </p>
 
     <div class="cols3" style="margin-top:6px;">
@@ -333,7 +333,6 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <div class="crate"><div class="cn">emulation</div><div class="cd">Conversa com os cores libretro (snes9x) carregados em tempo de execução.</div></div>
       <div class="crate"><div class="cn">platform</div><div class="cd">Janela, teclado, mouse, áudio — e o desenho do console/TV.</div></div>
       <div class="crate"><div class="cn">ntsc</div><div class="cd">O filtro que faz a imagem parecer TV de tubo dos anos 90.</div></div>
-      <div class="crate"><div class="cn">ra</div><div class="cd">RetroAchievements: os troféus dos jogos.</div></div>
       <div class="crate"><div class="cn">app</div><div class="cd">Cola tudo e gera os programas (<span class="mono">sixteen</span>, <span class="mono">selector</span>…).</div></div>
     </div>
 
@@ -841,7 +840,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <span class="mono">emulation</span>, <span class="mono">platform</span>… por <b>path</b>, igual aos
       <span class="mono">npm workspaces</span> que você já viu em monorepos JS. E as de terceiros
       (<span class="mono">serde</span>, <span class="mono">anyhow</span>) são versionadas uma vez só no
-      <span class="mono">Cargo.toml</span> raiz, para os seis crates usarem a mesma versão.
+      <span class="mono">Cargo.toml</span> raiz, para os cinco crates usarem a mesma versão.
     </p>
 
     <p style="margin-top:8px;">O uso, no código do emulador:</p>
@@ -907,7 +906,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <span class="box-tag">A HISTÓRIA QUE O TESTE CONTA</span>
       <p>Cartuchos copiados nos anos 90 vinham com <b>512 bytes de lixo</b> (header de copiadora) no
       começo. O teste garante que, com header ou sem, o hash é o <b>mesmo</b> — é isso que faz a sua
-      ROM bater com o banco No-Intro e com o RetroAchievements.</p>
+      ROM bater com o banco No-Intro.</p>
     </div>
 
     <p style="margin-top:12px;">

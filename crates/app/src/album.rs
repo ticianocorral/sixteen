@@ -685,7 +685,6 @@ fn render(d: &mut Screen, st: &AlbumState, lay: &Layout, failed: &HashSet<u64>) 
 fn empty_panel() -> sixteen_platform::ShelfPanelInfo {
     sixteen_platform::ShelfPanelInfo {
         section: PanelSection::Informacoes,
-        achievements_reason: None,
         manual_first_page: None,
         title: String::new(),
         logo_img: None,
@@ -695,10 +694,9 @@ fn empty_panel() -> sixteen_platform::ShelfPanelInfo {
         info: Vec::new(),
         scroll: 0,
         favorite: None,
-        achievements: false,
-        award_img: None,
         igdb: None,
         hltb: None,
+        create_sixt: None,
     }
 }
 

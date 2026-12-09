@@ -153,20 +153,15 @@ fn main() -> anyhow::Result<()> {
         cartridge_img: None,
         backcover_img: None,
         release: Some("1994".to_string()),
-        info: vec![
-            ("editora".to_string(), "Nintendo".to_string()),
-            ("conquistas".to_string(), "28 de 40 (70%)".to_string()),
-        ],
+        info: vec![("editora".to_string(), "Nintendo".to_string())],
         section: sixteen_platform::PanelSection::Informacoes,
         scroll: 0,
         favorite: Some(true),
-        achievements: true,
-        achievements_reason: None,
         manual_first_page: None,
-        award_img: None,
 
         igdb: None,
         hltb,
+        create_sixt: None,
     });
 
     cab.capture_shelf(

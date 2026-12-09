@@ -77,14 +77,19 @@ pub enum ManualEv {
 const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "bmp"];
 
 fn is_page_image(p: &Path) -> bool {
-    let hidden = p
-        .file_name()
+    p.file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with('.'));
-    !hidden
-        && p.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| IMAGE_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+        .is_some_and(is_page_name)
+}
+
+/// Um nome de arquivo que é página de manual: imagem e não oculto (`._x.jpg`
+/// é lixo do macOS). Também vale para nomes de dentro de um `.sixt`.
+pub fn is_page_name(name: &str) -> bool {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    !base.starts_with('.')
+        && base
+            .rsplit_once('.')
+            .is_some_and(|(_, e)| IMAGE_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// Ordenação natural: blocos de dígitos comparam como número (`2` < `10`).
@@ -116,6 +121,15 @@ fn natural_key(s: &str) -> Vec<(u8, u64, String)> {
 /// imagem só (manual de uma página). `None` = `path` é um PDF (ou não é
 /// manual em imagens).
 pub fn image_pages(path: &Path) -> Option<Vec<PathBuf>> {
+    // Dentro de um `.sixt`: `x.sixt/manual` (pasta) ou `x.sixt/manual.jpg`.
+    if let Some((file, name)) = crate::sixt_src::split(path) {
+        if is_page_name(&name) {
+            return Some(vec![path.to_path_buf()]);
+        }
+        let s = sixteen_domain::sixt::Sixt::open(&file).ok()?;
+        let pages = crate::sixt_src::pages(&s, &name);
+        return (!pages.is_empty()).then_some(pages);
+    }
     if path.is_dir() {
         let mut pages: Vec<PathBuf> = std::fs::read_dir(path)
             .ok()?
@@ -136,13 +150,14 @@ pub fn page_count(path: &Path) -> Result<usize> {
     if let Some(pages) = image_pages(path) {
         return Ok(pages.len());
     }
+    let bytes = crate::sixt_src::read(path).with_context(|| format!("lendo {}", path.display()))?;
     if let Some(n) = with_pdfium(|pdf| {
-        pdf.load_pdf_from_file(path, None)
+        pdf.load_pdf_from_byte_slice(&bytes, None)
             .map(|doc| doc.pages().len() as usize)
     }) {
         return n.map_err(|e| anyhow!("pdf: {e}"));
     }
-    let doc = PdfDocument::load(path).map_err(|e| anyhow!("pdf: {e}"))?;
+    let doc = PdfDocument::load_mem(&bytes).map_err(|e| anyhow!("pdf: {e}"))?;
     Ok(doc.get_pages().len())
 }
 
@@ -154,7 +169,8 @@ pub fn render_page(path: &Path, page: usize, max: u32) -> Result<Option<PageImag
         let Some(file) = pages.get(page.saturating_sub(1)) else {
             return Ok(None);
         };
-        let bytes = std::fs::read(file).with_context(|| format!("lendo {}", file.display()))?;
+        let bytes =
+            crate::sixt_src::read(file).with_context(|| format!("lendo {}", file.display()))?;
         let img = crate::imgutil::decode_limited(&bytes, crate::imgutil::ART_MAX_SIDE)
             .context("decodificando a página")?;
         // Só reduz: página menor que o teto fica como está.
@@ -170,9 +186,10 @@ pub fn render_page(path: &Path, page: usize, max: u32) -> Result<Option<PageImag
             rgba: img.into_raw(),
         }));
     }
+    let bytes = crate::sixt_src::read(path).with_context(|| format!("lendo {}", path.display()))?;
     let rendered = with_pdfium(|pdf| {
         let doc = pdf
-            .load_pdf_from_file(path, None)
+            .load_pdf_from_byte_slice(&bytes, None)
             .map_err(|e| anyhow!("pdf: {e}"))?;
         // Página fora do intervalo = "sem página" (o contrato do leitor),
         // não um erro.
@@ -199,7 +216,7 @@ pub fn render_page(path: &Path, page: usize, max: u32) -> Result<Option<PageImag
     if let Some(result) = rendered {
         return result;
     }
-    let doc = PdfDocument::load(path).map_err(|e| anyhow!("pdf: {e}"))?;
+    let doc = PdfDocument::load_mem(&bytes).map_err(|e| anyhow!("pdf: {e}"))?;
     let pages = doc.get_pages();
     let Some((&num, &page_id)) = pages.iter().nth(page.saturating_sub(1)) else {
         return Ok(None);

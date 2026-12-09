@@ -31,8 +31,8 @@
       Games are managed like cartridges: inserting a game animates the
       cartridge into the slot, and the console only boots when you flip
       Power. Includes save states, a pause notebook with curated cheat
-      checklists and screenshot slots, RetroAchievements, an NTSC RF
-      filter and per-game play-time tracking. A database built into the
+      checklists and screenshot slots, an NTSC RF filter
+      and per-game play-time tracking. A database built into the
       binary (4,268 SNES titles, derived from No-Intro, TOSEC, Wikidata
       and IGDB) shows the canonical name, year, publisher, ratings and
       HowLongToBeat times offline — no DAT files, no network.
@@ -41,7 +41,7 @@
       Os jogos são gerenciados como cartuchos: escolher um jogo anima o
       cartucho entrando no slot, e o console só liga quando você aciona o
       Power. Inclui save states, livro de pausa com cheats curados e slots
-      de captura de tela, RetroAchievements, filtro NTSC RF e tempo de
+      de captura de tela, filtro NTSC RF e tempo de
       jogo por jogo. Um banco de dados embutido no binário (4.268 títulos
       de SNES, derivado de No-Intro, TOSEC, Wikidata e IGDB) mostra nome
       canônico, ano, editora, notas e os tempos do HowLongToBeat offline —
