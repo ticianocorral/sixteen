@@ -168,23 +168,23 @@ pub(crate) fn sanitize_dir_name(title: &str) -> String {
     }
 }
 
-/// `save_dir/<game title>/` — one folder per game, named for a human
-/// browsing it rather than the ROM hash (plan revision — mirrors
-/// `note_dir`: readability over rename-proofing nobody asked for here).
-fn game_dir(save_dir: &Path, title: &str) -> PathBuf {
-    save_dir.join(sanitize_dir_name(title))
+/// A pasta de save do jogo: `save_dir/<título>/` — uma pasta por jogo com o
+/// nome legível, não o hash. Vale para `.sixt` também: o contêiner é só
+/// leitura e os saves ficam fora dele.
+pub fn game_save_dir(save_dir: &Path, rom_path: &Path) -> PathBuf {
+    save_dir.join(sanitize_dir_name(&rom_title(rom_path)))
 }
 
-/// `save_dir/<title>/<slot>.state` — plain slot number, no hash prefix
+/// `<pasta de save>/<slot>.state` — plain slot number, no hash prefix
 /// (plan revision).
-fn state_file(save_dir: &Path, title: &str, slot: u8) -> PathBuf {
-    game_dir(save_dir, title).join(format!("{slot}.state"))
+fn state_file(dir: &Path, slot: u8) -> PathBuf {
+    dir.join(format!("{slot}.state"))
 }
 
-/// `save_dir/<title>/sram.srm` — battery SRAM, one file per game (plan
+/// `<pasta de save>/sram.srm` — battery SRAM, one file per game (plan
 /// revision — used to be `<hash>.srm` directly under `save_dir`).
-fn sram_file(save_dir: &Path, title: &str) -> PathBuf {
-    game_dir(save_dir, title).join("sram.srm")
+fn sram_file(dir: &Path) -> PathBuf {
+    dir.join("sram.srm")
 }
 
 /// Lê a SRAM do disco: `Ok(None)` quando ainda não existe (jogo novo);
@@ -205,36 +205,32 @@ fn sram_aside_path(sram: &Path) -> PathBuf {
     sram.with_file_name("sram-sessao-sem-leitura.srm")
 }
 
-/// `save_dir/<title>/cheats.txt` — plain text either way, so the extension
+/// `<pasta de save>/cheats.txt` — plain text either way, so the extension
 /// might as well say so (plan revision — used to be `<hash>.cheats`).
-fn cheat_state_path(save_dir: &Path, title: &str) -> PathBuf {
-    game_dir(save_dir, title).join("cheats.txt")
+fn cheat_state_path(dir: &Path) -> PathBuf {
+    dir.join("cheats.txt")
 }
 
-/// `save_dir/<title>/playtime.txt` — total seconds ever spent powered on,
+/// `<pasta de save>/playtime.txt` — total seconds ever spent powered on,
 /// plain text like `cheats.txt` (plan revision: "mostrar tempo total de
 /// jogo do game").
-fn playtime_path(save_dir: &Path, title: &str) -> PathBuf {
-    game_dir(save_dir, title).join("playtime.txt")
+fn playtime_path(dir: &Path) -> PathBuf {
+    dir.join("playtime.txt")
 }
 
-/// The per-game folder name `run_game` itself uses — the ROM's file stem,
-/// not the shelf's `CatalogEntry::title()` (which prefers a No-Intro/
-/// internal name when one exists). Exposed so the shelf can read
-/// `total_playtime_secs` for the exact folder a session actually wrote to,
-/// instead of guessing at a name that might not match.
+/// O nome do jogo que `run_game` usa para notas e saves — o nome do
+/// arquivo (`.sfc`, `.zip` ou `.sixt`) sem extensão; não o
+/// `CatalogEntry::title()` da estante (que prefere No-Intro/nome interno).
 pub fn rom_title(rom_path: &Path) -> String {
-    rom_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "???".to_string())
+    sixteen_domain::library::game_name(rom_path)
 }
 
 /// Total time this game has spent powered on, across every session ever
 /// played — `0` for a game never played (no file yet) or a corrupt one
-/// (never worth failing the panel over one bad number).
-pub fn total_playtime_secs(save_dir: &Path, title: &str) -> u64 {
-    fs::read_to_string(playtime_path(save_dir, title))
+/// (never worth failing the panel over one bad number). `dir` é a pasta de
+/// save do jogo ([`game_save_dir`]).
+pub fn total_playtime_secs(dir: &Path) -> u64 {
+    fs::read_to_string(playtime_path(dir))
         .ok()
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(0)
@@ -243,23 +239,23 @@ pub fn total_playtime_secs(save_dir: &Path, title: &str) -> u64 {
 /// Add this session's powered-on seconds to the running total and save it
 /// back — best-effort, same as the other per-game sidecars; a `0` (the
 /// console was never turned on this session) skips the write entirely.
-fn add_playtime(save_dir: &Path, title: &str, secs: u64) {
+fn add_playtime(dir: &Path, secs: u64) {
     if secs == 0 {
         return;
     }
-    let total = total_playtime_secs(save_dir, title) + secs;
-    let _ = fs::create_dir_all(game_dir(save_dir, title));
-    let _ = write_atomic(&playtime_path(save_dir, title), total.to_string());
+    let total = total_playtime_secs(dir) + secs;
+    let _ = fs::create_dir_all(dir);
+    let _ = write_atomic(&playtime_path(dir), total.to_string());
 }
 
 /// Rows for the "Salvar" modal (plan revision — replaces the old slot
 /// cycler): one per save-state slot, always clickable (saving overwrites
 /// whatever was there), labelled "(vazio)" for slots with nothing in them
 /// yet purely as information.
-fn save_slot_rows(save_dir: &Path, title: &str) -> Vec<(String, bool)> {
+fn save_slot_rows(dir: &Path) -> Vec<(String, bool)> {
     (0..SLOTS)
         .map(|s| {
-            let filled = state_file(save_dir, title, s).exists();
+            let filled = state_file(dir, s).exists();
             let label = if filled {
                 format!("Slot {s}")
             } else {
@@ -272,10 +268,10 @@ fn save_slot_rows(save_dir: &Path, title: &str) -> Vec<(String, bool)> {
 
 /// Rows for the "Carregar" modal, mirroring `save_slot_rows` — an empty
 /// slot is disabled instead of just noted, since there's nothing to load.
-fn load_slot_rows(save_dir: &Path, title: &str) -> Vec<(String, bool)> {
+fn load_slot_rows(dir: &Path) -> Vec<(String, bool)> {
     (0..SLOTS)
         .map(|s| {
-            let filled = state_file(save_dir, title, s).exists();
+            let filled = state_file(dir, s).exists();
             let label = if filled {
                 format!("Slot {s}")
             } else {
@@ -1431,11 +1427,11 @@ fn preview_modal(
     match kind {
         "save" => cab.set_modal(
             tr!("Save state", "Salvar estado"),
-            &save_slot_rows(&spec.save_dir, title),
+            &save_slot_rows(&game_save_dir(&spec.save_dir, &spec.rom)),
         ),
         "load" => cab.set_modal(
             tr!("Load state", "Carregar estado"),
-            &load_slot_rows(&spec.save_dir, title),
+            &load_slot_rows(&game_save_dir(&spec.save_dir, &spec.rom)),
         ),
         "print" => cab.set_modal(
             tr!("Where to save the screenshot?", "Onde salvar o print?"),
@@ -1609,8 +1605,9 @@ pub fn run_game(
     // notes already are (plan revision — used to be a flat file per kind,
     // keyed by ROM hash: unreadable next to a folder a player might actually
     // open, and the hash bought rename-proofing nobody asked for here).
-    fs::create_dir_all(game_dir(&spec.save_dir, &title)).ok();
-    let mut sram_path = sram_file(&spec.save_dir, &title);
+    let save_game_dir = game_save_dir(&spec.save_dir, &spec.rom);
+    fs::create_dir_all(&save_game_dir).ok();
+    let mut sram_path = sram_file(&save_game_dir);
     // Note slot (fixed 1..=15, not save-state's 0..=9) — which of the 15
     // the notebook's right page shows; Prev/Next move it while paused
     // there, and picking a print's destination in the Printscreen modal
@@ -1727,7 +1724,7 @@ pub fn run_game(
     // the database lines up with it. Choosing them happens in the Cheat
     // Genius at power-on; the side panel only counts the ones on.
     let cheat_defs = sixteen_domain::cheats_for_title(&title);
-    let cheat_path = cheat_state_path(&spec.save_dir, &title);
+    let cheat_path = cheat_state_path(&save_game_dir);
     let mut cheat_state = load_cheat_state(&cheat_path, cheat_defs.len());
     // RetroAchievements hardcore (plan fase 3): cheats stay off entirely.
     // A sessão exige a conta conectada (token Connect): sem ela não há
@@ -1746,7 +1743,7 @@ pub fn run_game(
     // para capturar a tela dele pelo mesmo caminho do jogo.
     let debug_genius = std::env::var_os("SIXTEEN_DEBUG_GENIUS").is_some();
     let genius_on = !ra_hardcore_active && (spec.shot.is_none() || debug_genius);
-    let custom_path = game_dir(&spec.save_dir, &title).join("custom_cheats.txt");
+    let custom_path = save_game_dir.join("custom_cheats.txt");
     let mut customs: Vec<crate::genius::Custom> = if genius_on {
         fs::read_to_string(&custom_path)
             .map(|t| crate::genius::parse_customs(&t))
@@ -2640,7 +2637,7 @@ pub fn run_game(
                     modal = Modal::SaveSlot;
                     cab.set_modal(
                         tr!("Save state", "Salvar estado"),
-                        &save_slot_rows(&spec.save_dir, &title),
+                        &save_slot_rows(&save_game_dir),
                     );
                 }
                 UiEvent::OpenLoadModal if powered => {
@@ -2658,7 +2655,7 @@ pub fn run_game(
                     modal = Modal::LoadSlot;
                     cab.set_modal(
                         tr!("Load state", "Carregar estado"),
-                        &load_slot_rows(&spec.save_dir, &title),
+                        &load_slot_rows(&save_game_dir),
                     );
                 }
                 UiEvent::OpenAchievementsModal if powered => {
@@ -2706,7 +2703,7 @@ pub fn run_game(
                     // to narrow back to `u8` (`ModalPick` is `u16` only
                     // because the achievements list can be longer).
                     Modal::SaveSlot => {
-                        let path = state_file(&spec.save_dir, &title, i as u8);
+                        let path = state_file(&save_game_dir, i as u8);
                         match core.save_state() {
                             Some(s) => match write_atomic(&path, &s) {
                                 Ok(_) => {
@@ -2736,7 +2733,7 @@ pub fn run_game(
                         }
                     }
                     Modal::LoadSlot => {
-                        let path = state_file(&spec.save_dir, &title, i as u8);
+                        let path = state_file(&save_game_dir, i as u8);
                         match fs::read(&path) {
                             Ok(s) if core.load_state(&s) => {
                                 log::info!("slot {i}: loaded");
@@ -3099,7 +3096,7 @@ pub fn run_game(
 
     // Fecha o trecho ligado que ainda corria (saiu com o console ligado,
     // ex.: janela fechada) e soma ao total de todos os tempos.
-    add_playtime(&spec.save_dir, &title, session.stop().as_secs());
+    add_playtime(&save_game_dir, session.stop().as_secs());
 
     if let Some(ra) = &mut ra_session {
         ra.save_progress();
@@ -3164,7 +3161,7 @@ mod tests {
     }
 
     use super::{
-        add_playtime, cheat_state_path, delete_text_slot, frame_to_rgb8, game_dir,
+        add_playtime, cheat_state_path, delete_text_slot, frame_to_rgb8, game_save_dir,
         legacy_note_text_path, load_cheat_state, migrate_legacy_text_notes, note_dir,
         note_slot_path, note_text_slot_path, read_text_slot, rom_title, save_cheat_state,
         save_note_image, save_text_slot, sram_file, state_file, total_playtime_secs, EmuFrame,
@@ -3197,13 +3194,14 @@ mod tests {
     #[test]
     fn playtime_accumulates_across_sessions() {
         let dir = scratch_dir("playtime");
-        assert_eq!(total_playtime_secs(&dir, "Game"), 0);
+        let game = dir.join("Game");
+        assert_eq!(total_playtime_secs(&game), 0);
 
-        add_playtime(&dir, "Game", 90);
-        assert_eq!(total_playtime_secs(&dir, "Game"), 90);
+        add_playtime(&game, 90);
+        assert_eq!(total_playtime_secs(&game), 90);
 
-        add_playtime(&dir, "Game", 30);
-        assert_eq!(total_playtime_secs(&dir, "Game"), 120);
+        add_playtime(&game, 30);
+        assert_eq!(total_playtime_secs(&game), 120);
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -3211,16 +3209,25 @@ mod tests {
     #[test]
     fn playtime_zero_seconds_skips_the_write() {
         let dir = scratch_dir("playtime-zero");
-        add_playtime(&dir, "Game", 0);
-        assert!(!game_dir(&dir, "Game").join("playtime.txt").exists());
+        add_playtime(&dir.join("Game"), 0);
+        assert!(!dir.join("Game").join("playtime.txt").exists());
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn rom_title_is_the_file_stem() {
+    fn rom_title_and_saves_come_from_the_file_name() {
+        use std::path::Path;
         assert_eq!(
-            rom_title(std::path::Path::new("/roms/Super Mario World (USA).sfc")),
+            rom_title(Path::new("/roms/Super Mario World (USA).sfc")),
             "Super Mario World (USA)"
+        );
+        // .sixt: mesmo nome, saves fora do contêiner.
+        assert_eq!(
+            game_save_dir(
+                Path::new("/data/saves"),
+                Path::new("/data/roms/Aladdin (USA).sixt")
+            ),
+            Path::new("/data/saves/Aladdin (USA)")
         );
     }
 
@@ -3370,30 +3377,22 @@ mod tests {
     #[test]
     fn save_paths_are_grouped_by_game_with_plain_names() {
         let dir = scratch_dir("saves-layout");
-        let title = "Aladdin";
+        let game = game_save_dir(&dir, std::path::Path::new("/roms/Aladdin.sfc"));
 
         // All under saves_dir/<title>/, not a flat file per kind at the
         // root — same folder-per-game shape as notes.
-        assert_eq!(
-            state_file(&dir, title, 3),
-            game_dir(&dir, title).join("3.state")
-        );
-        assert_eq!(
-            sram_file(&dir, title),
-            game_dir(&dir, title).join("sram.srm")
-        );
-        assert_eq!(
-            cheat_state_path(&dir, title),
-            game_dir(&dir, title).join("cheats.txt")
-        );
+        assert_eq!(game, dir.join("Aladdin"));
+        assert_eq!(state_file(&game, 3), game.join("3.state"));
+        assert_eq!(sram_file(&game), game.join("sram.srm"));
+        assert_eq!(cheat_state_path(&game), game.join("cheats.txt"));
 
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn game_dir_sanitizes_path_hostile_titles() {
+    fn game_save_dir_sanitizes_path_hostile_titles() {
         let dir = scratch_dir("saves-sanitize");
-        let d = game_dir(&dir, "Foo/Bar: The \"Game\"?");
+        let d = game_save_dir(&dir, std::path::Path::new("/r/Foo: The \"Game\"?.sfc"));
         assert_eq!(d.parent(), Some(dir.as_path()));
         assert!(!d.file_name().unwrap().to_string_lossy().contains('/'));
 

@@ -28,6 +28,10 @@ fn limits(max_side: u32) -> Limits {
 
 /// Abre `path` recusando imagens com algum lado acima de `max_side`.
 pub fn open_limited(path: &Path, max_side: u32) -> ImageResult<DynamicImage> {
+    // Arte de dentro de um `.sixt` (`x.sixt/box.png`): lê o bloco.
+    if crate::sixt_src::split(path).is_some() {
+        return decode_limited(&crate::sixt_src::read(path)?, max_side);
+    }
     let mut reader = ImageReader::open(path)?.with_guessed_format()?;
     reader.limits(limits(max_side));
     reader.decode()

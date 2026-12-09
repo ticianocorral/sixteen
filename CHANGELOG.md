@@ -9,13 +9,38 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ## [Não lançado]
 
+### Alterado
+
+- **2.0: um arquivo `.sixt` por jogo.** O contêiner leva a ROM (sem
+  cabeçalho de copiadora, em zstd), a arte do cartucho, a capa, o logo, a
+  contracapa, o manual (PDF ou páginas em imagem) e o preset do emulador,
+  cada bloco conferido por CRC32. O app lê arte e manual direto de dentro
+  dele. Os saves continuam fora, em `saves/<jogo>/`. ROMs soltas em
+  `roms/`, com arte em `assets/`, continuam funcionando.
+
 ### Adicionado
 
+- `sixt`: monta (`pack`), edita (`add`), lista (`list`), confere (`verify`)
+  e extrai (`extract`) arquivos `.sixt`. `sixt infos` grava no `.sixt` um
+  `infos.json` com ano, publisher, região, notas e tempos do HowLongToBeat
+  da tabela embutida.
+- `migrar-2`: transforma a biblioteca da 1.x em `.sixt`. Sem argumentos só
+  mostra o plano; `--aplicar` migra. Nada é apagado — as ROMs soltas vão
+  para `backup-2.0/roms/`, e as artes e os manuais ficam em `assets/`.
 - Manual em imagens: além do PDF, `assets/manual/<nome da rom>/` pode ter
   uma imagem por página (`001.jpg`, `002.jpg`...; JPEG, PNG ou BMP, em
   ordem natural), ou uma imagem só (`<nome da rom>.jpg`). Aparece na aba
   manual e abre no mesmo leitor do PDF, com a mesma navegação; só as
   páginas pedidas são decodificadas.
+
+### Corrigido
+
+- Estante: as capas em alta resolução enchiam a tela aos poucos. Agora são
+  decodificadas em até 4 threads, as miniaturas ficam em cache em
+  `cache/art/` (refeito sozinho quando a arte muda) e as linhas logo acima
+  e abaixo da tela são carregadas antes da rolagem chegar nelas.
+- Painel: o tamanho do cartucho ("megs") de um `.zip` ou `.sixt` agora é
+  o da ROM, não o do arquivo inteiro.
 
 ## [1.9.0] - 2026-11-11
 

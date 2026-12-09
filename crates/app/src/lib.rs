@@ -28,6 +28,7 @@ pub mod genius;
 pub mod idle;
 pub mod imgutil;
 pub mod manual;
+pub mod migrar;
 pub mod night_pick;
 pub mod ra;
 pub mod rom_rename;
@@ -35,6 +36,7 @@ pub mod runner;
 pub mod settings;
 pub mod sfx;
 pub mod shelf;
+pub mod sixt_src;
 pub mod update_check;
 
 use sixteen_platform::{Cabinet, Picture, TvSound};

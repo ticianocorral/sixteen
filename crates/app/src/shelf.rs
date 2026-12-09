@@ -247,10 +247,30 @@ pub(crate) fn manual_page_id(sha1: &str, page: usize) -> u64 {
 /// O manual da ROM em `dir`: `assets/manual/<nome da rom>.pdf`, a pasta
 /// `<nome da rom>/` com as páginas em imagem, ou uma imagem só,
 /// com o mesmo casamento por nome/variantes da arte local.
-fn find_local_manual(dir: &Path, rom_path: &str) -> Option<PathBuf> {
-    let stem = Path::new(rom_path).file_stem()?.to_str()?;
-    let mut candidates = vec![stem.to_string()];
-    let mut cur = stem.to_string();
+pub(crate) fn find_local_manual(dir: &Path, rom_path: &str) -> Option<PathBuf> {
+    // 2.0: de dentro do `.sixt` — `manual.pdf`, `manual/` com as páginas ou
+    // `manual.jpg` — antes de `assets/manual/`.
+    if let Some(s) = open_sixt(rom_path) {
+        let pages = crate::sixt_src::pages(&s, "manual");
+        if !pages.is_empty() {
+            return Some(crate::sixt_src::join(s.path(), "manual"));
+        }
+        if let Some(found) = crate::sixt_src::first(
+            &s,
+            &[
+                "manual.pdf",
+                "manual.jpg",
+                "manual.jpeg",
+                "manual.png",
+                "manual.bmp",
+            ],
+        ) {
+            return Some(found);
+        }
+    }
+    let stem = sixteen_domain::library::game_name(Path::new(rom_path));
+    let mut candidates = vec![stem.clone()];
+    let mut cur = stem;
     while cur.ends_with(')') {
         match cur.rfind(" (") {
             Some(idx) => {
@@ -260,24 +280,37 @@ fn find_local_manual(dir: &Path, rom_path: &str) -> Option<PathBuf> {
             None => break,
         }
     }
-    for cand in candidates {
-        let p = dir.join(format!("{cand}.pdf"));
-        if p.is_file() {
-            return Some(p);
-        }
-        // Manual em imagens: pasta `<nome>/` com as páginas, ou `<nome>.jpg`.
-        let folder = dir.join(&cand);
-        if crate::manual::image_pages(&folder).is_some_and(|p| !p.is_empty()) {
-            return Some(folder);
-        }
-        for ext in ["jpg", "jpeg", "png", "bmp"] {
-            let img = dir.join(format!("{cand}.{ext}"));
-            if img.is_file() {
-                return Some(img);
-            }
-        }
+    candidates
+        .into_iter()
+        .find_map(|cand| manual_in(dir, &cand))
+}
+
+/// O manual chamado `name` em `dir`: `<name>.pdf`, a pasta `<name>/` com as
+/// páginas em imagem, ou uma imagem só `<name>.jpg`.
+fn manual_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    let p = dir.join(format!("{name}.pdf"));
+    if p.is_file() {
+        return Some(p);
     }
-    None
+    let folder = dir.join(name);
+    if crate::manual::image_pages(&folder).is_some_and(|p| !p.is_empty()) {
+        return Some(folder);
+    }
+    ["jpg", "jpeg", "png", "bmp"]
+        .iter()
+        .map(|ext| dir.join(format!("{name}.{ext}")))
+        .find(|img| img.is_file())
+}
+
+/// O `.sixt` do jogo, quando a ROM é um (2.0).
+fn open_sixt(rom_path: &str) -> Option<sixteen_domain::sixt::Sixt> {
+    let p = Path::new(rom_path);
+    if !sixteen_domain::library::is_sixt(p) {
+        return None;
+    }
+    sixteen_domain::sixt::Sixt::open(p)
+        .map_err(|e| log::warn!("{rom_path}: {e}"))
+        .ok()
 }
 
 /// `(x, y, w, h)` em coordenadas de tela — o rect de um botão do leitor.
@@ -511,9 +544,27 @@ fn backcover_id(sha1: &str) -> u64 {
 /// a time ("X (USA) (Rev 1)" -> "X (USA)" -> "X"), so a single base-named art
 /// file serves every variant ROM of the same game.
 pub fn find_local_art(dir: &Path, rom_path: &str) -> Option<PathBuf> {
-    let stem = Path::new(rom_path).file_stem()?.to_str()?;
-    let mut candidates = vec![stem.to_string()];
-    let mut cur = stem.to_string();
+    // 2.0: de dentro do `.sixt`, pelo tipo — o bloco `cover` (cartucho),
+    // `box`, `logo` e `backcover` — antes de `assets/<tipo>/<nome>.png`.
+    if let (Some(s), Some(kind)) = (
+        open_sixt(rom_path),
+        dir.file_name().and_then(|k| k.to_str()),
+    ) {
+        let found = match kind {
+            "cartridge" => crate::sixt_src::first(&s, &[crate::sixt_src::CART]),
+            "cover" => crate::sixt_src::first(&s, &["box.png", "box.jpg", "box.jpeg"]),
+            other => {
+                let names = ["png", "jpg", "jpeg"].map(|ext| format!("{other}.{ext}"));
+                crate::sixt_src::first(&s, &names.each_ref().map(String::as_str))
+            }
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    let stem = sixteen_domain::library::game_name(Path::new(rom_path));
+    let mut candidates = vec![stem.clone()];
+    let mut cur = stem;
     while cur.ends_with(')') {
         match cur.rfind(" (") {
             Some(idx) => {
@@ -3051,8 +3102,10 @@ fn focused_panel_info(
     let bid = backcover_id(&e.rom.sha1);
     // Tempo de jogo lido do disco uma vez por jogo por visita.
     let playtime = *playtimes.entry(e.rom.sha1.clone()).or_insert_with(|| {
-        let save_title = crate::runner::rom_title(Path::new(&e.rom.path));
-        crate::runner::total_playtime_secs(&crate::dirs::saves_dir(), &save_title)
+        crate::runner::total_playtime_secs(&crate::runner::game_save_dir(
+            &crate::dirs::saves_dir(),
+            Path::new(&e.rom.path),
+        ))
     });
     // The DAT's year, if it had one, moves into its own "release"
     // slot (plan revision) instead of sitting in the generic
@@ -3781,6 +3834,14 @@ pub fn run(
             .filter(|(i, _)| grid.cell_pos(*i, cur.top_row).is_some())
             .map(|(_, e)| e);
         art.request_covers(cab, grid_tiles, 8);
+        // Adianta as capas de duas linhas abaixo e uma acima da tela: quando
+        // a rolagem chegar nelas, já estão prontas (os workers sobram entre
+        // um pedido e outro).
+        let first = cur.top_row.saturating_sub(1) * grid.cols;
+        let last = ((cur.top_row + grid.vis_rows + 2) * grid.cols).min(view.len());
+        if first < last {
+            art.request_covers(cab, view[first..last].iter(), 8);
+        }
         let favs_shown = favorites.iter().skip(cur.fav_scroll).take(strip_vis);
         art.request_covers(cab, favs_shown, usize::MAX);
         if let Some((e, _)) = night.as_ref().and_then(|c| c.pick.as_ref()) {
@@ -4055,11 +4116,11 @@ fn night_roll(all: &[CatalogEntry], avoid: Option<&str>, rng: &mut night_pick::R
         .iter()
         .filter(|e| Path::new(&e.rom.path).exists())
         .map(|e| {
-            let title = crate::runner::rom_title(Path::new(&e.rom.path));
+            let dir = crate::runner::game_save_dir(&saves, Path::new(&e.rom.path));
             (
                 e,
                 Candidate {
-                    playtime_secs: crate::runner::total_playtime_secs(&saves, &title),
+                    playtime_secs: crate::runner::total_playtime_secs(&dir),
                     last_played_at: e.rom.last_played_at,
                     play_count: e.rom.play_count,
                 },
@@ -4311,8 +4372,10 @@ fn ranked_by_playtime(catalog: &Catalog) -> Result<Vec<(CatalogEntry, u64)>> {
         .list(Order::Name)?
         .into_iter()
         .map(|e| {
-            let title = crate::runner::rom_title(Path::new(&e.rom.path));
-            let secs = crate::runner::total_playtime_secs(&saves_dir, &title);
+            let secs = crate::runner::total_playtime_secs(&crate::runner::game_save_dir(
+                &saves_dir,
+                Path::new(&e.rom.path),
+            ));
             (e, secs)
         })
         .filter(|(_, secs)| *secs > 0)
@@ -4550,20 +4613,35 @@ impl ShelfArt {
     fn new() -> Self {
         let (tx, jobs) = mpsc::channel::<ArtJob>();
         let (done, rx) = mpsc::channel();
-        let _ = std::thread::Builder::new()
-            .name("shelf-art".into())
-            .spawn(move || {
-                for job in jobs {
-                    // Decode E preparo (limpeza da arte 3D vazada) aqui
-                    // — a thread de UI só sobe a textura.
-                    let img = find_local_art(&job.dir, &job.rom_path)
-                        .and_then(|p| decode_art_scaled(&p, job.max).ok())
-                        .map(|(w, h, rgba)| sixteen_platform::prepare_art(w, h, rgba));
-                    if done.send((job.id, img)).is_err() {
-                        break;
+        // Vários workers: a arte em alta (capas de ~2000 px) custa ~30 ms
+        // cada para decodificar — numa thread só, a primeira tela da estante
+        // levava meio segundo enchendo. Eles dividem a fila (o mutex só
+        // segura o `recv`); a ordem de chegada não importa (vai por id).
+        let jobs = std::sync::Arc::new(std::sync::Mutex::new(jobs));
+        let thumbs = crate::dirs::cache_dir().join("art");
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            .clamp(2, 4);
+        for i in 0..workers {
+            let (jobs, done, thumbs) = (jobs.clone(), done.clone(), thumbs.clone());
+            let _ = std::thread::Builder::new()
+                .name(format!("shelf-art-{i}"))
+                .spawn(move || {
+                    // O lock vive só dentro de `next_job`: o worker não o
+                    // segura enquanto decodifica.
+                    while let Some(job) = next_job(&jobs) {
+                        // Decode E preparo (limpeza da arte 3D vazada) aqui
+                        // — a thread de UI só sobe a textura.
+                        let img = find_local_art(&job.dir, &job.rom_path)
+                            .and_then(|p| decode_art_cached(&p, job.max, &thumbs).ok())
+                            .map(|(w, h, rgba)| sixteen_platform::prepare_art(w, h, rgba));
+                        if done.send((job.id, img)).is_err() {
+                            break;
+                        }
                     }
-                }
-            });
+                });
+        }
         let assets = crate::dirs::assets_dir();
         Self {
             tx,
@@ -4645,6 +4723,66 @@ impl ShelfArt {
     }
 }
 
+/// O próximo pedido da fila dividida entre os workers (`None` = fila
+/// fechada: o `ShelfArt` saiu de escopo).
+fn next_job(jobs: &std::sync::Mutex<Receiver<ArtJob>>) -> Option<ArtJob> {
+    let rx = jobs.lock().ok()?;
+    rx.recv().ok()
+}
+
+/// Como [`decode_art_scaled`], mas as miniaturas (até 512 px) ficam
+/// guardadas em PNG em `thumbs`: na próxima visita a capa sai do cache em
+/// poucos ms em vez de decodificar a arte grande de novo. A chave leva o
+/// caminho, o tamanho e a data do arquivo de origem (o `.sixt` inteiro,
+/// para arte de dentro dele) — trocou a arte, a chave muda sozinha.
+fn decode_art_cached(path: &Path, max: u32, thumbs: &Path) -> Result<Decoded> {
+    if max > 512 {
+        return decode_art_scaled(path, max);
+    }
+    let Some(file) = thumb_cache_file(path, max, thumbs) else {
+        return decode_art_scaled(path, max);
+    };
+    if let Ok(img) = image::open(&file) {
+        let img = img.to_rgba8();
+        let (w, h) = img.dimensions();
+        return Ok((w, h, img.into_raw()));
+    }
+    let (w, h, rgba) = decode_art_scaled(path, max)?;
+    if let Some(img) = image::RgbaImage::from_raw(w, h, rgba) {
+        let _ = std::fs::create_dir_all(thumbs);
+        // Grava num temporário e renomeia: dois workers (ou uma queda no
+        // meio) nunca deixam um PNG pela metade no lugar da chave.
+        let tmp = file.with_extension(format!("tmp{:?}", std::thread::current().id()));
+        if img.save_with_format(&tmp, image::ImageFormat::Png).is_ok() {
+            let _ = std::fs::rename(&tmp, &file);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        let (w, h) = img.dimensions();
+        return Ok((w, h, img.into_raw()));
+    }
+    decode_art_scaled(path, max)
+}
+
+/// O arquivo de cache da miniatura de `path` em `max` px, ou `None` se a
+/// origem não existe.
+fn thumb_cache_file(path: &Path, max: u32, thumbs: &Path) -> Option<PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let origem = crate::sixt_src::split(path)
+        .map(|(sixt, _)| sixt)
+        .unwrap_or_else(|| path.to_path_buf());
+    let meta = std::fs::metadata(&origem).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (path, meta.len(), mtime, max).hash(&mut h);
+    Some(thumbs.join(format!("{:016x}.png", h.finish())))
+}
+
 /// Decode one art image, thumbnailed to fit `max` px (512 for the shelf
 /// and panel; 2048 for the zoomed view, so the enlargement stays crisp).
 pub(crate) fn decode_art_scaled(path: &Path, max: u32) -> Result<Decoded> {
@@ -4675,6 +4813,50 @@ mod tests {
     }
 
     use super::find_local_art;
+
+    #[test]
+    fn a_sixt_supplies_its_own_art_and_manual() {
+        let root = std::env::temp_dir().join(format!("sixteen-sixt-art-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("roms")).unwrap();
+        let rom_path = root.join("roms/Game (USA).sixt");
+        let rom: Vec<u8> = (0..0x8000u32).map(|i| (i % 5) as u8).collect();
+        let mut b = sixteen_domain::sixt::Builder::new(&rom, "Game (USA).sfc").unwrap();
+        b.cover(b"cart".to_vec());
+        b.asset("box.png", b"caixa".to_vec()).unwrap();
+        b.asset("logo.png", b"logo".to_vec()).unwrap();
+        b.asset("manual/001.jpg", b"p1".to_vec()).unwrap();
+        b.write(&rom_path).unwrap();
+        let assets = root.join("assets");
+        for k in ["cover", "logo", "cartridge", "backcover", "manual"] {
+            std::fs::create_dir_all(assets.join(k)).unwrap();
+        }
+        // Arte antiga em assets/ com o mesmo nome perde para a do .sixt.
+        std::fs::write(assets.join("cover/Game (USA).png"), b"x").unwrap();
+        std::fs::write(assets.join("backcover/Game (USA).png"), b"x").unwrap();
+        let r = rom_path.to_str().unwrap();
+        assert_eq!(
+            find_local_art(&assets.join("cover"), r),
+            Some(rom_path.join("box.png"))
+        );
+        assert_eq!(
+            find_local_art(&assets.join("logo"), r),
+            Some(rom_path.join("logo.png"))
+        );
+        assert_eq!(
+            find_local_art(&assets.join("cartridge"), r),
+            Some(rom_path.join(crate::sixt_src::CART))
+        );
+        // Sem backcover dentro: cai para assets/, pelo nome do arquivo.
+        assert_eq!(
+            find_local_art(&assets.join("backcover"), r),
+            Some(assets.join("backcover/Game (USA).png"))
+        );
+        let manual = super::find_local_manual(&assets.join("manual"), r).unwrap();
+        assert_eq!(manual, rom_path.join("manual"));
+        assert_eq!(crate::manual::page_count(&manual).unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn finds_art_for_variant_roms_via_the_base_name() {

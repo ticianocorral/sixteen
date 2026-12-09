@@ -154,12 +154,24 @@ to confirm:
 2. **Install the core.** With no core installed, the home screen offers to
    **download the snes9x core** (also in *Settings*), straight from the
    libretro buildbot and checked with SHA-256. SixteeN keeps it up to date.
-3. **Add your games.** Put your `.sfc` / `.smc` / `.zip` ROMs in `roms/`.
-4. **Add art (optional).** Drop a `<rom name>.png` — same name as the ROM,
-   without the extension — into `assets/cover/`, `assets/logo/`,
-   `assets/cartridge/` or `assets/backcover/`, and a `<rom name>.pdf` into
-   `assets/manual/`. The [website](https://ticianocorral.github.io/sixteen/)
-   lists community art packs.
+3. **Add your games.** Each game is one `.sixt` file in `roms/` — the ROM,
+   the cartridge art, the box art, the logo and the manual packed together:
+
+   ```bash
+   cargo run --bin sixt -- pack "Aladdin (USA).zip" --cover cart.png \
+       --add box.png=box.png --add logo.png=logo.png --add-dir manual=manual-pages/
+   ```
+
+   `sixt list`, `sixt verify`, `sixt extract` and `sixt add` inspect, check,
+   unpack and edit a `.sixt`. Saves stay outside it, in `saves/<game>/`.
+   Plain `.sfc` / `.smc` / `.zip` ROMs in `roms/` still work, with art in
+   `assets/<kind>/<rom name>.png` and manuals in `assets/manual/`.
+4. **Coming from 1.x?** `cargo run --bin migrar-2` shows how your library
+   would become `.sixt` files; `cargo run --bin migrar-2 -- --aplicar` does
+   it. Nothing is deleted: the loose ROMs move to `backup-2.0/roms/`, art and
+   manuals stay in `assets/`, and saves don't move. The
+   [website](https://ticianocorral.github.io/sixteen/) lists community art
+   packs.
 
 SixteeN doesn't ship any ROM, BIOS, core or game art. Your games are yours.
 

@@ -96,6 +96,11 @@ pub fn assets_dir() -> PathBuf {
     app_root().join("assets")
 }
 
+/// Cache descartável (miniaturas da estante): apagar só custa refazer.
+pub fn cache_dir() -> PathBuf {
+    app_root().join("cache")
+}
+
 pub fn saves_dir() -> PathBuf {
     app_root().join("saves")
 }
