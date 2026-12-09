@@ -9,6 +9,8 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ## [Não lançado]
 
+## [2.0.0-beta] - 2026-12-08
+
 ### Alterado
 
 - **2.0: um arquivo `.sixt` por jogo.** O contêiner leva a ROM (sem
