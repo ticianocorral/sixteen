@@ -723,30 +723,27 @@ pub(super) fn draw_shelf_panel(
     let x = rect.x() + pad;
     let y = rect.y() + pad;
     let panel_favorite = panel.and_then(|p| p.favorite);
-    let panel_achievements = panel.is_some_and(|p| p.achievements);
-    let panel_ach_reason = panel.and_then(|p| p.achievements_reason.as_deref());
+    let panel_create_sixt = panel.and_then(|p| p.create_sixt);
 
-    // Stacked buttons at the bottom, "Favoritar" / "Conquistas" /
-    // "Configurações" / "Voltar" top to bottom — "Voltar" always the last
-    // one (plan revision: "botao voltar sempre o ultimo botao do painel,
-    // acima dele coloque configurações e depois acima o de favoritos");
-    // "Conquistas" sits between favoritar e configurações (plan revision:
-    // "quando ligar o RA colocar botão de lista de conquistas entre
-    // favoritar e configurações"); "Atualizar" moved out of the panel into
-    // the header row beside "histórico".
+    // Stacked buttons at the bottom, "Favoritar" / "Configurações" /
+    // "Voltar" top to bottom — "Voltar" always the last one (plan revision:
+    // "botao voltar sempre o ultimo botao do painel, acima dele coloque
+    // configurações e depois acima o de favoritos"); "Atualizar" moved out
+    // of the panel into the header row beside "histórico".
     let btn_h = (GLYPH_H + 12) as i32;
     let back_rect = Rect::new(x, rect.bottom() - pad - btn_h, inner_w, btn_h as u32);
     let settings_rect = Rect::new(x, back_rect.y() - 8 - btn_h, inner_w, btn_h as u32);
-    // A pilha cresce para cima: Conquistas (quando o RA identificou) e
-    // Favoritar — cada um só quando existe, e o corte do corpo acompanha
-    // o botão de cima de verdade. O Manual vive nas abas do topo.
+    // A pilha cresce para cima: Favoritar e Criar .sixt — cada um só
+    // quando existe, e o corte do corpo acompanha o botão de cima de
+    // verdade. O Manual vive nas abas do topo.
     let mut top = settings_rect.y();
-    let ach_rect = panel_achievements.then(|| {
+    let fav_rect = panel_favorite.map(|_| {
         let r = Rect::new(x, top - 8 - btn_h, inner_w, btn_h as u32);
         top = r.y();
         r
     });
-    let fav_rect = panel_favorite.map(|_| {
+    // "Criar .sixt" no topo da pilha — só para jogo que ainda não é .sixt.
+    let sixt_rect = panel_create_sixt.map(|_| {
         let r = Rect::new(x, top - 8 - btn_h, inner_w, btn_h as u32);
         top = r.y();
         r
@@ -767,26 +764,6 @@ pub(super) fn draw_shelf_panel(
             ),
         ),
     ];
-    if let Some(ach_r) = ach_rect {
-        // Bloqueado (RA marcou o hash como versão não suportada): botão
-        // apagado com o motivo no rótulo e SEM hit — clicar não faz nada
-        // (plan revision: "mostrar mas deixar desativado").
-        match panel_ach_reason {
-            Some(reason) => {
-                let _ = draw_button(
-                    canvas,
-                    font,
-                    ach_r,
-                    &format!("{} ({reason})", tr!("Achievements", "Conquistas")),
-                    false,
-                );
-            }
-            None => buttons.push((
-                ShelfButton::ShelfAchievements,
-                draw_button(canvas, font, ach_r, tr!("Achievements", "Conquistas"), true),
-            )),
-        }
-    }
     // The favorite button sits above the trio, drawn before the early
     // `None` return so it never depends on the panel having content.
     if let (Some(fav), Some(fav_r)) = (panel_favorite, fav_rect) {
@@ -806,6 +783,24 @@ pub(super) fn draw_shelf_panel(
         ));
     }
 
+    if let (Some(working), Some(r)) = (panel_create_sixt, sixt_rect) {
+        if working {
+            // Apagado e sem hit enquanto o arquivo é montado.
+            let _ = draw_button(
+                canvas,
+                font,
+                r,
+                tr!("Creating .sixt…", "Criando .sixt…"),
+                false,
+            );
+        } else {
+            buttons.push((
+                ShelfButton::CreateSixt,
+                draw_button(canvas, font, r, tr!("Create .sixt", "Criar .sixt"), true),
+            ));
+        }
+    }
+
     let Some(panel) = panel else {
         return buttons;
     };
@@ -815,8 +810,8 @@ pub(super) fn draw_shelf_panel(
     // The cutoff is the TOP OF THE FIRST BUTTON ACTUALLY DRAWN (the stack
     // grows upward from "Voltar") — an earlier revision stopped one button
     // short, which was harmless while that slot sat empty and became a real
-    // overflow the moment the RA's "Conquistas" button filled it (the info
-    // text ran straight over the button).
+    // overflow the moment a button filled it (the info text ran straight
+    // over the button).
     let limit = top - 12;
 
     let cy = if let Some(id) = panel.logo_img {
@@ -837,7 +832,7 @@ pub(super) fn draw_shelf_panel(
     // Abas (plan revision: "a ideia é mostrar um info de cada vez mesmo em
     // resolução grande, mudar ao clicar") — o corpo mostra SÓ os blocos da
     // seção ativa: capa traseira (imagem), cartucho (imagem) ou
-    // informações (lançamento + campos do DAT/RA). Os três botões do topo
+    // informações (lançamento + campos do DAT). Os três botões do topo
     // trocam a aba; a seção sem conteúdo mostra um aviso dim.
     let capa_blocks: Vec<PanelBlock> = panel
         .backcover_img
@@ -858,17 +853,7 @@ pub(super) fn draw_shelf_panel(
         info_blocks.push(PanelBlock::Field(tr!("released", "lançamento"), release));
     }
     for (label, value) in &panel.info {
-        // A linha de conquistas ganha a medalha de prêmio do RA quando o
-        // servidor concedeu um. A comparação cobre os dois idiomas: quem
-        // produz o rótulo (`ShelfPanelInfo.info`) já fala `tr!` — o lado EN
-        // chega como "achievements", o PT como "conquistas".
-        match panel
-            .award_img
-            .filter(|_| label == "conquistas" || label == "achievements")
-        {
-            Some(medal) => info_blocks.push(PanelBlock::RaField(label, value, medal)),
-            None => info_blocks.push(PanelBlock::Field(label, value)),
-        }
+        info_blocks.push(PanelBlock::Field(label, value));
     }
     // O bloco HowLongToBeat fecha a aba: o cabeçalho com o ícone e uma
     // barra por estilo — em blocos separados para o scroll encaixar o que
@@ -1041,9 +1026,6 @@ pub(super) enum PanelBlock<'a> {
     Image(u64, u32),
     /// Título de seção da aba ("Informações Gerais"), centralizado.
     Title(&'a str),
-    /// label/valor com a medalha de prêmio à esquerda do valor — a linha
-    /// "conquistas" quando o servidor concedeu um prêmio ao jogo.
-    RaField(&'a str, &'a str, u64),
     Field(&'a str, &'a str),
     /// Cabeçalho de seção: ícone + título em negrito (IGDB, HowLongToBeat).
     SectionHead(u64, &'a str),
@@ -1061,9 +1043,6 @@ pub(super) fn panel_block_height(inner_w: u32, block: &PanelBlock) -> i32 {
     match block {
         PanelBlock::Image(_, h) => 8 + *h as i32,
         PanelBlock::Title(_) => 10 + GLYPH_H as i32,
-        PanelBlock::RaField(label, value, _) => {
-            10 + wrapped_height(inner_w, 1, label) + wrapped_height(inner_w, 1, value)
-        }
         PanelBlock::Field(label, value) => {
             10 + wrapped_height(inner_w, 1, label) + wrapped_height(inner_w, 1, value)
         }
@@ -1127,47 +1106,6 @@ pub(super) fn draw_panel_block(
                 TextStyle::bold(1, PANEL_TEXT),
                 t,
             )
-        }
-        PanelBlock::RaField(label, value, medal) => {
-            let cy = cy + 10;
-            let cy = draw_text_centered_absolute(
-                canvas,
-                font,
-                x,
-                cy,
-                inner_w,
-                TextStyle::new(1, PANEL_DIM),
-                label,
-            );
-            // Número + medalha como uma unidade, centrados — a fonte é
-            // monoespaçada (GLYPH_W por caractere no size 1), então o fim do
-            // texto é conhecido sem medição.
-            let value_w = value.chars().count() as i32 * GLYPH_W as i32;
-            let total = value_w + AWARD_MEDAL_GAP + AWARD_MEDAL_W;
-            let vx = if total <= inner_w as i32 {
-                x + (inner_w as i32 - total) / 2
-            } else {
-                x
-            };
-            draw_text_absolute(
-                canvas,
-                font,
-                vx,
-                cy,
-                TextStyle::new(1, PANEL_TEXT),
-                value,
-                usize::MAX,
-            );
-            draw_image_absolute(
-                canvas,
-                images,
-                *medal,
-                vx + value_w + AWARD_MEDAL_GAP,
-                cy + (GLYPH_H as i32 - AWARD_MEDAL_H) / 2,
-                AWARD_MEDAL_W as u32,
-                AWARD_MEDAL_H as u32,
-            );
-            cy + GLYPH_H as i32
         }
         PanelBlock::Field(label, value) => {
             let cy = cy + 10;

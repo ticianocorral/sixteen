@@ -180,12 +180,6 @@ pub struct ShelfOpts {
     /// to simulate real typing in a headless run, so this is how `--shot`
     /// verifies the filtered view (plan revision).
     pub preset_filter: Option<String>,
-    /// RetroAchievements account (plan: `docs/plano-retroachievements.md`,
-    /// fase 2) — `Some((user, web_key, connect_token))` enables the per-game
-    /// identification
-    /// that shows "conquistas: N" in the panel; `None` keeps the shelf
-    /// entirely RA-free.
-    pub ra: Option<(String, String, String)>,
     /// O móvel em volta das capas — madeira ou o expositor de metal da
     /// locadora (`shelf_theme` no `sixteen.cfg`).
     pub theme: ShelfTheme,
@@ -202,7 +196,6 @@ impl Default for ShelfOpts {
             shot: None,
             fade_in: None,
             preset_filter: None,
-            ra: None,
             theme: ShelfTheme::Wood,
             night_pick: false,
         }
@@ -394,22 +387,6 @@ pub(crate) fn draw_manual_view(
     (prev, next, voltar)
 }
 
-/// Texture key for an achievement badge — hashed from the badge name with a
-/// fixed splitmix64-style mix (the name has no sha1 of its own to slice),
-/// ending in a high bit the game-art keys never set.
-fn badge_image_id(name: &str) -> u64 {
-    name.bytes().fold(0x9E37_79B9_7F4A_7C15u64, |mut acc, b| {
-        acc ^= b as u64;
-        acc = acc.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-        acc ^= acc >> 33;
-        acc
-    }) | (1 << 62)
-}
-
-/// Texture key for a game's back-cover art (plan revision: "abaixo da
-/// logo... colocar o back cover tambem") — same derivation as
-/// `cartridge_id`, a different fixed salt so it can't collide with any of
-/// the other three.
 /// The favorites strip's scroll affordance (plan revision: "inserir
 /// rolagem horizontal em favoritos"; depois "nao consigo
 /// clicar nas setas") — real buttons in the strip's header row, right
@@ -436,104 +413,10 @@ fn draw_strip_arrows(d: &mut Screen, scr_w: u32, y0: i32, scroll: usize, len: us
     }
 }
 
-/// The shelf's achievements view (plan revision: "mostrar a lista de
-/// conquistas e pontuação total dentro da tv com botão de voltar, parecido
-/// com o back cover") — title, "N/M — X de Y pontos", then the per-
-/// achievement rows (earned in green with a star-ish [x], locked dim),
-/// scrolled by `top`, with a flat "voltar" button bottom-centre. Returns
-/// that button's screen-local rect for the click hit-test.
-fn draw_achievements_view(
-    d: &mut Screen,
-    data: Option<&crate::ra::ShelfAchievements>,
-    badges: &std::collections::HashMap<String, u64>,
-    top: usize,
-) -> (i32, i32, u32, u32) {
-    const ROW_H: i32 = 22;
-    let (w, h) = d.size();
-    let (w, h) = (w as i32, h as i32);
-    let x = MARGIN;
-    let green = (60, 230, 70);
-    let voltar = (w / 2 - 70, h - 64, 140u32, 34u32);
-
-    match data {
-        None => {
-            d.text(
-                x,
-                MARGIN,
-                2,
-                DIM,
-                tr!("achievements unavailable", "conquistas indisponíveis"),
-            );
-        }
-        Some(list) => {
-            let (all_pts, got_pts) = list.points();
-            d.text_wrapped(x, MARGIN, (w - MARGIN * 2) as u32, 2, TEXT, &list.title);
-            let earned_n = list.earned.len();
-            let total_n = list.achievements.len();
-            let hardcore_n = list.earned.values().filter(|&&hc| hc).count();
-            d.text(
-                x,
-                MARGIN + 56,
-                1,
-                DIM,
-                &tr!(
-                    format!(
-                        "achievements {earned_n}/{total_n} ({hardcore_n} hardcore) — {got_pts} of {all_pts} points"
-                    ),
-                    format!(
-                        "conquistas {earned_n}/{total_n} ({hardcore_n} hardcore) — {got_pts} de {all_pts} pontos"
-                    ),
-                ),
-            );
-            let rows = (h - MARGIN * 2 - 130) / ROW_H;
-            let visible = rows.max(1) as usize;
-            // Hardcore em dourado (a cor do prêmio no RA), softcore em
-            // verde — plan revision: "como sei qual tipo ganhei ou já
-            // tenho?".
-            const GOLD: (u8, u8, u8) = (238, 192, 62);
-            for (i, a) in list.achievements.iter().enumerate().skip(top).take(visible) {
-                let y = MARGIN + 84 + (i - top) as i32 * ROW_H;
-                let (mark, color) = match list.earned.get(&a.id) {
-                    Some(true) => ("[HC]", GOLD),
-                    Some(false) => ("[SC]", green),
-                    None => ("[ ]", DIM),
-                };
-                let label = format!("{mark} {} ({} pts)", a.title, a.points);
-                // Badge 18×18 à esquerda (quando a textura já baixou); o
-                // texto abre mão do espaço dele.
-                const BADGE: u32 = 18;
-                if let Some(id) = badges.get(&a.badge) {
-                    d.image_fit(*id, x, y, BADGE, BADGE);
-                }
-                let text_x = x + 24;
-                // Truncate to the tube's width so nothing wraps.
-                let max_chars = ((w - MARGIN * 2 - 26) / 9).max(8) as usize;
-                let label: String = if label.chars().count() > max_chars {
-                    format!(
-                        "{}...",
-                        label.chars().take(max_chars - 3).collect::<String>()
-                    )
-                } else {
-                    label
-                };
-                d.text(text_x, y, 1, color, &label);
-            }
-            if list.achievements.len() > visible {
-                let note = if top + visible < list.achievements.len() {
-                    tr!("v to scroll", "v para rolar")
-                } else {
-                    "^ v"
-                };
-                d.text(w - MARGIN - 90, MARGIN + 56, 1, DIM, note);
-            }
-        }
-    }
-
-    // "voltar" — a linguagem fósforo do resto dos botões dentro da TV.
-    draw_fosforo_btn(d, voltar, tr!("back", "voltar"), true);
-    voltar
-}
-
+/// Texture key for a game's back-cover art (plan revision: "abaixo da
+/// logo... colocar o back cover tambem") — same derivation as
+/// `cartridge_id`, a different fixed salt so it can't collide with any of
+/// the other three.
 fn backcover_id(sha1: &str) -> u64 {
     wheel_id(sha1) ^ 0xC2B2_AE3D_27D4_EB4F
 }
@@ -1798,7 +1681,7 @@ fn game_info_lines(entry: &CatalogEntry, playtime_secs: u64) -> Vec<(String, Str
 const IGDB_ICON_IMG: u64 = 0x4947_4442;
 
 /// O id fixo da textura do ícone "H" do HowLongToBeat — 0x484C5442 é "HLTB"
-/// em ASCII. Registrada uma vez (como as medalhas do RA), lida por todo
+/// em ASCII. Registrada uma vez, lida por todo
 /// painel que tiver bloco de tempos.
 const HLTB_ICON_IMG: u64 = 0x484C_5442;
 
@@ -2152,7 +2035,7 @@ fn empty_roms_screen(plat: &mut Platform, cab: &mut Cabinet) -> Result<Pick> {
                 | Some(ShelfButton::Manual)
                 | Some(ShelfButton::ToggleFavorite)
                 | Some(ShelfButton::Refresh)
-                | Some(ShelfButton::ShelfAchievements)
+                | Some(ShelfButton::CreateSixt)
                 | None => {}
             }
         }
@@ -2591,306 +2474,6 @@ impl ShelfFilter {
     }
 }
 
-/// O estado do RetroAchievements na estante: identificação por jogo
-/// (um hash+fetch em voo por vez, cada jogo tentado uma vez por visita —
-/// o cache em disco deixa as próximas visitas instantâneas), a linha
-/// "X de Y (Z%)" do painel, o progresso do perfil e os badges.
-struct ShelfRa {
-    /// sha1 → jogo identificado (`None` = o servidor não conhece / sem set).
-    games: HashMap<String, Option<crate::ra::RaGame>>,
-    tried: HashSet<String>,
-    worker: Option<Receiver<Result<Option<crate::ra::RaGame>, String>>>,
-    /// O sha1 do pedido em voo.
-    pending: String,
-    /// O "X de Y (Z%)" por jogo, calculado uma vez por foco (custa o hash
-    /// da ROM) e refeito quando o progresso do perfil chega.
-    tally: HashMap<String, Option<(usize, usize, Option<crate::ra::Award>)>>,
-    /// sha1 → hash RA, guardado pela identificação para o painel não
-    /// refazer o hash da ROM a cada frame.
-    hashes: HashMap<String, String>,
-    /// Progresso do perfil (o substituto do GetUserUnlocks): uma chamada
-    /// por visita traz as conquistas ganhas fora deste app.
-    completion: Option<HashMap<u64, crate::ra::CompletionEntry>>,
-    completion_tried: bool,
-    completion_worker: Option<Receiver<Result<HashMap<u64, crate::ra::CompletionEntry>, String>>>,
-    /// Badges já registrados como textura (nome → id da imagem).
-    badge_ids: HashMap<String, u64>,
-    /// Badges cujo PNG já foi decodificado (deu certo ou não) — um arquivo
-    /// corrompido não é redecodificado a cada varredura.
-    badge_decoded: HashSet<String>,
-    /// Sobe quando algo que o painel lateral mostra do RA muda sem mexer nas
-    /// outras peças da `PanelKey` (o earned do servidor chegando).
-    rev: u32,
-    badge_tried: HashSet<String>,
-    /// Próxima varredura do disco atrás de badges que faltam — 4×/s, não a
-    /// cada frame (era um stat por badge ausente a 60 Hz).
-    badge_scan_next: Instant,
-    /// Earned do servidor para os [x] da lista (uma tentativa por jogo por
-    /// visita): o worker une no arquivo local e devolve o set resultante.
-    earned_worker: Option<Receiver<(String, Option<crate::ra::EarnedMap>)>>,
-    earned_tried: HashSet<String>,
-}
-
-impl ShelfRa {
-    fn new() -> Self {
-        Self {
-            games: HashMap::new(),
-            tried: HashSet::new(),
-            worker: None,
-            pending: String::new(),
-            tally: HashMap::new(),
-            hashes: HashMap::new(),
-            completion: None,
-            completion_tried: false,
-            completion_worker: None,
-            badge_ids: HashMap::new(),
-            badge_decoded: HashSet::new(),
-            rev: 0,
-            badge_tried: HashSet::new(),
-            badge_scan_next: Instant::now(),
-            earned_worker: None,
-            earned_tried: HashSet::new(),
-        }
-    }
-
-    /// Um frame do RA na estante: recolhe as respostas dos workers
-    /// (identificação, progresso do perfil, earned), registra badges que já
-    /// estão no disco e dispara a identificação do jogo focado.
-    fn poll(
-        &mut self,
-        cab: &mut Cabinet,
-        ach: &mut AchView,
-        account: Option<&(String, String, String)>,
-        focused: Option<&CatalogEntry>,
-    ) {
-        // RA identification (plan fase 2): drain the in-flight reply, and
-        // kick the next one for the focused game when the account is on.
-        if let Some(rx) = &self.worker {
-            match rx.try_recv() {
-                Ok(Ok(g)) => {
-                    self.games.insert(self.pending.clone(), g);
-                    self.worker = None;
-                }
-                Ok(Err(e)) => {
-                    log::info!("ra identify {}: {e}", self.pending);
-                    self.games.insert(self.pending.clone(), None);
-                    self.worker = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.worker = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
-        if let Some(rx) = &self.completion_worker {
-            match rx.try_recv() {
-                Ok(Ok(map)) => {
-                    log::info!("ra: progresso do perfil carregado ({} jogos)", map.len());
-                    self.completion = Some(map);
-                    // Tallys já montados nasceram sem o servidor — refazer.
-                    self.tally.clear();
-                    self.completion_worker = None;
-                }
-                Ok(Err(e)) => {
-                    log::info!("ra completion: {e}");
-                    self.completion_worker = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.completion_worker = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
-        if let (false, Some((user, web_key, _connect))) = (self.completion_tried, account.cloned())
-        {
-            self.completion_tried = true;
-            let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(crate::ra::fetch_completion(&user, &web_key));
-            });
-            self.completion_worker = Some(rx);
-        }
-        // Earned do servidor chegando: o set já foi unido no disco — a lista
-        // aberta deste jogo ganha os [x] (e o "X/Y" do cabeçalho) na hora.
-        if let Some(rx) = &self.earned_worker {
-            match rx.try_recv() {
-                Ok((hash, Some(ids))) => {
-                    if ach.hash.as_deref() == Some(hash.as_str()) {
-                        if let Some(list) = ach.data.as_mut() {
-                            list.earned = ids;
-                        }
-                    }
-                    // O "X de Y" do painel também muda: tallys refeitos e o
-                    // painel em cache invalidado (`PanelKey::ra_rev`).
-                    self.tally.clear();
-                    self.rev = self.rev.wrapping_add(1);
-                    self.earned_worker = None;
-                }
-                Ok((hash, None)) => {
-                    log::info!("ra earned {hash}: sem ids do servidor");
-                    self.earned_worker = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.earned_worker = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
-        // Badges do jogo aberto que já estão no disco viram texturas — umas
-        // poucas por frame para o primeiro carregamento não engasgar. O
-        // prefetch continua baixando em background: na medida que os PNGs
-        // aparecem, os badges entram na lista (de qualquer jogo aberto).
-        if ach.open && Instant::now() >= self.badge_scan_next {
-            self.badge_scan_next = Instant::now() + Duration::from_millis(250);
-            if let Some(list) = ach.data.as_ref() {
-                let mut novos = 0;
-                for a in &list.achievements {
-                    if novos >= 4 {
-                        // Ainda há badges no disco para registrar: a
-                        // próxima leva sai no frame seguinte.
-                        self.badge_scan_next = Instant::now();
-                        break;
-                    }
-                    if self.badge_decoded.contains(&a.badge) {
-                        continue;
-                    }
-                    // Só conta como tentado quando o PNG existe — o que
-                    // ainda está baixando volta na próxima varredura.
-                    if let Some(path) = crate::ra::badge_path(&a.badge) {
-                        self.badge_decoded.insert(a.badge.clone());
-                        novos += 1;
-                        if let Ok(img) =
-                            crate::imgutil::open_limited(&path, crate::imgutil::BADGE_MAX_SIDE)
-                                .map(|i| i.to_rgba8())
-                        {
-                            let id = badge_image_id(&a.badge);
-                            cab.set_image(id, img.width(), img.height(), img.as_raw());
-                            self.badge_ids.insert(a.badge.clone(), id);
-                        }
-                    }
-                }
-            }
-        }
-        if self.worker.is_none() {
-            if let (Some((user, web_key, connect)), Some(e)) = (account, focused) {
-                let sha1 = e.rom.sha1.clone();
-                if !self.tried.contains(&sha1) {
-                    self.tried.insert(sha1.clone());
-                    match crate::ra::hash_rom(std::path::Path::new(&e.rom.path)) {
-                        Err(err) => {
-                            log::info!("ra hash {}: {err}", e.rom.path);
-                            self.games.insert(sha1, None);
-                        }
-                        Ok(hash) => {
-                            self.hashes.insert(sha1.clone(), hash.clone());
-                            if let Some(g) = crate::ra::cached_game(&hash) {
-                                self.games.insert(sha1, Some(g));
-                            } else if crate::ra::is_cached_unknown(&hash) {
-                                self.games.insert(sha1, None);
-                            } else {
-                                let (tx, rx) = mpsc::channel();
-                                let (user, web_key, connect) =
-                                    (user.clone(), web_key.clone(), connect.clone());
-                                std::thread::spawn(move || {
-                                    let _ = tx.send(crate::ra::fetch_game(
-                                        &user, &web_key, &connect, &hash,
-                                    ));
-                                });
-                                self.worker = Some(rx);
-                                self.pending = sha1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// A lista de conquistas dentro da TV: aberta ou não, a rolagem, os dados
-/// (carregados uma vez por abertura), o hash RA do jogo aberto (para o
-/// earned do servidor casar com a lista) e o rect do botão "voltar".
-#[derive(Default)]
-struct AchView {
-    open: bool,
-    top: usize,
-    data: Option<crate::ra::ShelfAchievements>,
-    hash: Option<String>,
-    voltar: (i32, i32, u32, u32),
-}
-
-impl AchView {
-    /// Abre a lista de conquistas de `e` e, com a conta configurada, pede o
-    /// earned do servidor (uma vez por jogo por visita) — ele só vale para
-    /// esta lista, casada pelo hash RA.
-    fn open_for(
-        &mut self,
-        e: &CatalogEntry,
-        ra: &mut ShelfRa,
-        account: Option<&(String, String, String)>,
-    ) {
-        self.data = crate::ra::shelf_achievements(std::path::Path::new(&e.rom.path));
-        if self.data.is_some() {
-            self.open = true;
-            self.top = 0;
-        }
-        // A lista aberta é deste jogo: o earned do
-        // servidor (quando chegar) só vale para ela.
-        if let Some((user, web_key, _connect)) = account {
-            let hash = match ra.hashes.get(&e.rom.sha1) {
-                Some(h) => Some(h.clone()),
-                None => crate::ra::hash_rom(std::path::Path::new(&e.rom.path)).ok(),
-            };
-            if let Some(hash) = hash {
-                self.hash = Some(hash.clone());
-                if ra.earned_tried.insert(hash.clone()) {
-                    ra.earned_worker =
-                        Some(crate::ra::fetch_game_earned_worker(user, web_key, &hash));
-                }
-            }
-        }
-    }
-
-    /// A lista dona do tubo: d-pad/roda rolam, Back ou "voltar" fecha.
-    fn handle_input(&mut self, cab: &mut Cabinet, m: &MenuInput) -> AchInput {
-        let (_, sh) = cab.shelf_screen_size();
-        let row_h = 22;
-        let visible = ((sh as i32 - MARGIN * 2 - HEADER_H - 60) / row_h).max(1) as usize;
-        let len = self.data.as_ref().map_or(0, |d| d.achievements.len());
-        for nav in &m.nav {
-            match nav {
-                MenuNav::Up | MenuNav::PageUp => self.top = self.top.saturating_sub(1),
-                MenuNav::Down | MenuNav::PageDown => {
-                    if self.top + visible < len {
-                        self.top += 1;
-                    }
-                }
-                MenuNav::Home => self.top = 0,
-                MenuNav::End => self.top = len.saturating_sub(visible),
-                MenuNav::Back => self.open = false,
-                _ => {}
-            }
-        }
-        if let Some((x, y)) = m.click {
-            let (ox, oy) = cab.window_to_output(x, y);
-            if cab.hit_close_button(ox, oy) {
-                return AchInput::Quit;
-            }
-            if cab.hit_minimize_button(ox, oy) {
-                cab.minimize();
-                return AchInput::Minimized;
-            }
-            if let Some((lx, ly)) = cab.hit_screen_point(ox, oy) {
-                if in_rect(lx, ly, self.voltar) {
-                    self.open = false;
-                }
-            }
-        }
-        AchInput::Stay
-    }
-}
-
-/// O que o input da lista de conquistas pede ao laço da estante.
-enum AchInput {
-    Stay,
-    Minimized,
-    Quit,
-}
-
 /// O manual em PDF aberto na TV: o worker decodifica as páginas sob
 /// demanda; o estado guarda o pedido em voo para não repetir.
 struct ManualState {
@@ -3033,9 +2616,8 @@ impl Default for ShelfManual {
 /// Tudo de que o painel lateral depende — o painel só é remontado quando
 /// isto muda (antes era refeito a cada frame: leitura do playtime.txt,
 /// clone das infos, `format!`s...). O que varia com o tempo entra aqui:
-/// artes que terminam de carregar (logo/cartucho/contracapa), a
-/// identificação do RA chegando e o progresso do perfil (que refaz o
-/// tally). Idioma e tema não mudam dentro de uma visita à estante (as
+/// artes que terminam de carregar (logo/cartucho/contracapa) e o
+/// "Criar .sixt" em andamento. Idioma e tema não mudam dentro de uma visita à estante (as
 /// configurações saem do `run`), e o tempo de jogo só muda jogando — e
 /// voltar de um jogo é um `run` novo, com cache novo.
 #[derive(Clone, PartialEq)]
@@ -3047,20 +2629,17 @@ struct PanelKey {
     scroll: usize,
     /// Logo, cartucho e contracapa já registrados no cabinet.
     arts: (bool, bool, bool),
-    /// `None` = RA ainda não respondeu; `Some(None)` = sem set;
-    /// `Some(Some(unsupported))` = identificado.
-    ra_game: Option<Option<bool>>,
-    ra_completion: bool,
-    ra_rev: u32,
+    /// Um `.sixt` sendo montado (o botão apaga).
+    criando: bool,
 }
 
 impl PanelKey {
     fn new(
         cab: &Cabinet,
         focused: Option<&CatalogEntry>,
-        ra: &ShelfRa,
         section: PanelSection,
         scroll: usize,
+        criando: bool,
     ) -> Self {
         let sha1 = focused.map(|e| e.rom.sha1.as_str());
         Self {
@@ -3075,23 +2654,53 @@ impl PanelKey {
                     cab.has_image(backcover_id(s)),
                 )
             }),
-            ra_game: sha1
-                .and_then(|s| ra.games.get(s))
-                .map(|g| g.as_ref().map(|g| g.unsupported)),
-            ra_completion: ra.completion.is_some(),
-            ra_rev: ra.rev,
+            criando,
+        }
+    }
+}
+
+/// O "Criar .sixt" em andamento: o empacotamento roda numa thread (a ROM vai
+/// em zstd nível 19, segundos para um jogo grande) e a estante segue viva.
+struct CriarSixt {
+    nome: String,
+    rx: Receiver<std::result::Result<PathBuf, String>>,
+}
+
+impl CriarSixt {
+    fn start(e: &CatalogEntry) -> Self {
+        let rom = PathBuf::from(&e.rom.path);
+        let nome = sixteen_domain::library::game_name(&rom);
+        let (tx, rx) = mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("criar-sixt".into())
+            .spawn(move || {
+                let p = crate::migrar::Pastas::do_app();
+                let r = match crate::migrar::planejar_rom(&p, rom) {
+                    Some(j) => crate::migrar::migrar_jogo(&p, &j).map_err(|e| format!("{e:#}")),
+                    None => Err("já existe um .sixt com esse nome".into()),
+                };
+                let _ = tx.send(r);
+            });
+        Self { nome, rx }
+    }
+
+    /// `Some` quando terminou (a thread manda uma vez só; canal fechado sem
+    /// resposta = a thread caiu).
+    fn poll(&self) -> Option<std::result::Result<PathBuf, String>> {
+        match self.rx.try_recv() {
+            Ok(r) => Some(r),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("o empacotamento parou".into())),
         }
     }
 }
 
 /// O painel lateral do jogo focado: logo/cartucho/contracapa já
-/// carregados, lançamento e infos da tabela embutida, o "X de Y (Z%)" e a
-/// medalha do RA, o tempo de jogo, IGDB, HowLongToBeat e o preview do
+/// carregados, lançamento e infos da tabela embutida, o tempo de jogo, IGDB, HowLongToBeat e o preview do
 /// manual (disparado uma vez por jogo). Só roda quando a [`PanelKey`] muda.
 fn focused_panel_info(
     cab: &mut Cabinet,
     e: &CatalogEntry,
-    ra: &mut ShelfRa,
     man: &mut ShelfManual,
     playtimes: &mut HashMap<String, u64>,
     section: PanelSection,
@@ -3131,48 +2740,6 @@ fn focused_panel_info(
         }
     }
     let release = infos.as_ref().and_then(|i| i.year.clone());
-    let mut award_img: Option<u64> = None;
-    if let Some(Some(_)) = ra.games.get(&e.rom.sha1) {
-        // "30 de 58 (52%)" — o tally custa um hash de ROM inteiro,
-        // então fica cacheado por visita (e refresco quando o
-        // completion progress do servidor chega).
-        let tally = *ra.tally.entry(e.rom.sha1.clone()).or_insert_with(|| {
-            ra.hashes
-                .get(&e.rom.sha1)
-                .and_then(|h| crate::ra::tally_from_cache(h, ra.completion.as_ref()))
-        });
-        // A medalha de prêmio do RA desenhada ao lado do número
-        // da linha de conquistas (pixel-art gerada por
-        // `medal_rgba`, uma textura por variante).
-        if let Some((earned, total, award)) = tally {
-            let pct = (earned * 100 + total / 2).checked_div(total).unwrap_or(0);
-            info.push((
-                tr!("achievements", "conquistas").to_string(),
-                tr!(
-                    format!("{earned} of {total} ({pct}%)"),
-                    format!("{earned} de {total} ({pct}%)")
-                ),
-            ));
-            // "zerado (softcore)" / "mastered" — o prêmio em
-            // palavras, junto das infos (plan revision).
-            if let Some(a) = award {
-                info.push(("status".to_string(), a.label().to_string()));
-            }
-            if let Some(medal) = award.map(|a| a.medal()) {
-                let id = crate::ra::medal_image_id(medal);
-                if !cab.has_image(id) {
-                    let (w, h, rgba) = crate::ra::medal_rgba(medal);
-                    cab.set_image(id, w, h, &rgba);
-                }
-                award_img = Some(id);
-            }
-        }
-        // Os badges do set já baixando em background — a notificação
-        // e a lista da estante os encontram em cache na hora.
-        if ra.badge_tried.insert(e.rom.sha1.clone()) {
-            crate::ra::prefetch_badges(std::path::Path::new(&e.rom.path));
-        }
-    }
     info.extend(game_info_lines(e, playtime));
     // O bloco HowLongToBeat no fim da aba — as 4 barras do card
     // do site, tempos da tabela embutida por CRC32 (nada de
@@ -3222,7 +2789,6 @@ fn focused_panel_info(
             man.channels.push(ev_rx);
         }
     }
-    let ra_state = ra.games.get(&e.rom.sha1);
     ShelfPanelInfo {
         title: e.title().into_owned(),
         logo_img: cab.has_image(wid).then_some(wid),
@@ -3233,20 +2799,12 @@ fn focused_panel_info(
         section,
         scroll,
         favorite: Some(e.rom.favorite),
-        // Identificado = botão desenhado; hash marcado "versão
-        // não suportada" = botão desativado com o motivo
-        // (plan revision).
-        achievements: ra_state.is_some_and(|g| g.is_some()),
-        achievements_reason: ra_state
-            .and_then(|g| g.as_ref())
-            .filter(|g| g.unsupported)
-            .map(|_| tr!("unsupported version", "versão sem suporte").to_string()),
         manual_first_page: manual_path
             .is_some()
             .then(|| manual_page_id(&e.rom.sha1, 1)),
-        award_img,
         igdb,
         hltb,
+        create_sixt: None,
     }
 }
 
@@ -3262,12 +2820,10 @@ fn empty_panel_info() -> ShelfPanelInfo {
         section: PanelSection::Informacoes,
         scroll: 0,
         favorite: None,
-        achievements: false,
-        achievements_reason: None,
         manual_first_page: None,
-        award_img: None,
         igdb: None,
         hltb: None,
+        create_sixt: None,
     }
 }
 
@@ -3286,6 +2842,7 @@ pub fn run(
     let mut all = all_scanned;
 
     let mut art = ShelfArt::new();
+    let mut criando: Option<CriarSixt> = None;
     // Back cover enlarged (plan revision: "ao clicar no back cover
     // possibilitar mostrar em tamanho maior"): Some = the "voltar" button's
     // screen-local rect — the zoom replaces the tube's content until
@@ -3321,9 +2878,7 @@ pub fn run(
     // so typing doesn't rebuild either.
     let mut view: Vec<CatalogEntry> = Vec::new();
     let mut favorites: Vec<CatalogEntry> = Vec::new();
-    let mut ra = ShelfRa::new();
     let mut furniture_key = None;
-    let mut ach = AchView::default();
     let mut man = ShelfManual::default();
     // O painel lateral em cache: a chave do último montado e o tempo de
     // jogo por sha1 (um `run` novo — p.ex. ao voltar de um jogo — zera os
@@ -3527,12 +3082,6 @@ pub fn run(
                 }
             } else if man.reader.is_some() {
                 man.handle_input(cab, &m);
-            } else if ach.open {
-                match ach.handle_input(cab, &m) {
-                    AchInput::Quit => return Ok(Pick::Quit),
-                    AchInput::Minimized => continue,
-                    AchInput::Stay => {}
-                }
             } else {
                 // Um botão do painel pedido pelo controle (A no foco do
                 // painel, X = favorito) — roda no mesmo caminho do clique.
@@ -3682,9 +3231,11 @@ pub fn run(
                     match hit {
                         ShelfButton::Back => return Ok(Pick::Back),
                         ShelfButton::Settings => return Ok(Pick::Settings),
-                        ShelfButton::ShelfAchievements => {
-                            if let Some(e) = cur.focused(&view, &favorites) {
-                                ach.open_for(e, &mut ra, opts.ra.as_ref());
+                        ShelfButton::CreateSixt => {
+                            if criando.is_none() {
+                                if let Some(e) = cur.focused(&view, &favorites) {
+                                    criando = Some(CriarSixt::start(e));
+                                }
                             }
                         }
                         ShelfButton::Refresh => {}
@@ -3828,6 +3379,35 @@ pub fn run(
         // 8 pedidos por frame (a fila anda na ordem da tela), as faixas de
         // favoritos logo atrás.
         art.drain(cab);
+        if let Some(r) = criando.as_ref().and_then(CriarSixt::poll) {
+            let nome = criando.take().map(|c| c.nome).unwrap_or_default();
+            match r {
+                Ok(_) => {
+                    cab.push_osd(
+                        &[&format!(
+                            "{} {nome}",
+                            tr!(".sixt created:", ".sixt criado:")
+                        )],
+                        None,
+                        Duration::from_secs(4),
+                    );
+                    // A ROM solta saiu de `roms/` e o `.sixt` entrou: a
+                    // estante relê a pasta.
+                    return Ok(Pick::Refresh);
+                }
+                Err(err) => {
+                    log::warn!("criar .sixt de {nome}: {err}");
+                    cab.push_osd(
+                        &[
+                            tr!("could not create the .sixt", "não deu para criar o .sixt"),
+                            &err,
+                        ],
+                        None,
+                        Duration::from_secs(6),
+                    );
+                }
+            }
+        }
         let grid_tiles = view
             .iter()
             .enumerate()
@@ -3862,7 +3442,6 @@ pub fn run(
             art.request_focus(cab, e);
         }
 
-        ra.poll(cab, &mut ach, opts.ra.as_ref(), focused);
         man.poll(cab);
 
         // The flat side panel (plan revision — drawn by `Cabinet` itself,
@@ -3870,13 +3449,18 @@ pub fn run(
         // all when the DAT had any ("se o DAT tiver informacoes do jogo,
         // preencher no painel").
         // Remontado só quando a chave muda (ver `PanelKey`).
-        let key = PanelKey::new(cab, focused, &ra, cur.panel_section, cur.panel_scroll);
+        let key = PanelKey::new(
+            cab,
+            focused,
+            cur.panel_section,
+            cur.panel_scroll,
+            criando.is_some(),
+        );
         if panel_key.as_ref() != Some(&key) {
             let shelf_panel = match focused {
                 Some(e) => focused_panel_info(
                     cab,
                     e,
-                    &mut ra,
                     &mut man,
                     &mut playtimes,
                     cur.panel_section,
@@ -3884,6 +3468,10 @@ pub fn run(
                 ),
                 None => empty_panel_info(),
             };
+            let mut shelf_panel = shelf_panel;
+            shelf_panel.create_sixt = focused
+                .filter(|e| !sixteen_domain::library::is_sixt(Path::new(&e.rom.path)))
+                .map(|_| criando.is_some());
             cab.set_shelf_panel(shelf_panel);
             panel_key = Some(key);
         }
@@ -3932,14 +3520,6 @@ pub fn run(
         let render = |d: &mut Screen| {
             if let Some(m) = &man.reader {
                 man.rects = draw_manual_view(d, &m.sha1, m.page, m.pages, page_ready, false);
-                return;
-            }
-            if ach.open {
-                // The list owns the tube (plan revision: "mostrar a lista de
-                // conquistas e pontuação total dentro da tv com botão de
-                // voltar, parecido com o back cover"); the button rect comes
-                // back for the click hit-test.
-                ach.voltar = draw_achievements_view(d, ach.data.as_ref(), &ra.badge_ids, ach.top);
                 return;
             }
             let count_label = if filt.query.is_empty() {
@@ -4327,8 +3907,7 @@ pub fn run_history(plat: &mut Platform, cab: &mut Cabinet, catalog: &Catalog) ->
                     // content, so it never scrolls (and never has a back
                     // cover to enlarge).
                     ShelfButton::Backcover | ShelfButton::Cartridge | ShelfButton::Manual => {}
-                    ShelfButton::ToggleFavorite => {}
-                    ShelfButton::ShelfAchievements => {}
+                    ShelfButton::ToggleFavorite | ShelfButton::CreateSixt => {}
                     ShelfButton::PanelJump(_) => {}
                 }
             } else if let Some((lx, ly)) = cab.hit_screen_point(ox, oy) {
@@ -4390,7 +3969,6 @@ fn ranked_by_playtime(catalog: &Catalog) -> Result<Vec<(CatalogEntry, u64)>> {
 fn empty_shelf_panel() -> ShelfPanelInfo {
     ShelfPanelInfo {
         section: PanelSection::Informacoes,
-        achievements_reason: None,
         manual_first_page: None,
         title: String::new(),
         logo_img: None,
@@ -4400,10 +3978,9 @@ fn empty_shelf_panel() -> ShelfPanelInfo {
         info: Vec::new(),
         scroll: 0,
         favorite: None,
-        achievements: false,
-        award_img: None,
         igdb: None,
         hltb: None,
+        create_sixt: None,
     }
 }
 

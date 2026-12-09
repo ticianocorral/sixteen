@@ -91,35 +91,84 @@ pub fn planejar(p: &Pastas) -> Result<Vec<Jogo>> {
         .filter(|path| eh_rom_solta(path))
         .collect();
     roms.sort();
-    let mut out = Vec::new();
-    for rom in roms {
-        let nome = library::game_name(&rom);
-        if p.roms.join(format!("{nome}.{EXT}")).exists() {
-            continue;
-        }
-        let rom_str = rom.to_string_lossy();
-        let arte = |tipo: &str| crate::shelf::find_local_art(&p.assets.join(tipo), &rom_str);
-        let artes = [
-            ("cover", "box"),
-            ("logo", "logo"),
-            ("backcover", "backcover"),
-        ]
-        .iter()
-        .filter_map(|(tipo, asset)| {
-            let origem = arte(tipo)?;
-            let ext = ext_minuscula(&origem)?;
-            Some((origem, format!("{asset}.{ext}")))
-        })
-        .collect();
-        out.push(Jogo {
-            cartucho: arte("cartridge"),
-            artes,
-            manual: crate::shelf::find_local_manual(&p.assets.join("manual"), &rom_str),
-            nome,
-            rom,
-        });
+    Ok(roms
+        .into_iter()
+        .filter_map(|rom| planejar_rom(p, rom))
+        .collect())
+}
+
+/// O plano de um jogo só (o botão "Criar .sixt" da estante): `None` se já
+/// existe `<nome>.sixt` ao lado. Só lê, não muda nada.
+pub fn planejar_rom(p: &Pastas, rom: PathBuf) -> Option<Jogo> {
+    let nome = library::game_name(&rom);
+    if p.roms.join(format!("{nome}.{EXT}")).exists() {
+        return None;
     }
-    Ok(out)
+    let rom_str = rom.to_string_lossy();
+    let arte = |tipo: &str| crate::shelf::find_local_art(&p.assets.join(tipo), &rom_str);
+    let artes = [
+        ("cover", "box"),
+        ("logo", "logo"),
+        ("backcover", "backcover"),
+    ]
+    .iter()
+    .filter_map(|(tipo, asset)| {
+        let origem = arte(tipo)?;
+        let ext = ext_minuscula(&origem)?;
+        Some((origem, format!("{asset}.{ext}")))
+    })
+    .collect();
+    Some(Jogo {
+        cartucho: arte("cartridge"),
+        artes,
+        manual: crate::shelf::find_local_manual(&p.assets.join("manual"), &rom_str),
+        nome,
+        rom,
+    })
+}
+
+/// O `infos.json` de um jogo a partir da tabela embutida (ano, publisher,
+/// região, notas e tempos do HowLongToBeat).
+pub fn infos_json(i: &sixteen_domain::InfosData) -> serde_json::Value {
+    let mut m = serde_json::Map::new();
+    m.insert("name".into(), i.name.clone().into());
+    let campos = [
+        ("year", &i.year),
+        ("publisher", &i.publisher),
+        ("region", &i.region),
+        ("igdb_rating", &i.nota),
+        ("critic_rating", &i.nota_critica),
+    ];
+    for (k, v) in campos {
+        if let Some(v) = v {
+            m.insert(k.into(), v.clone().into());
+        }
+    }
+    if let Some(v) = i.hltb_main {
+        m.insert("hltb_main_minutes".into(), v.into());
+    }
+    if let Some(v) = i.hltb_extra {
+        m.insert("hltb_extra_minutes".into(), v.into());
+    }
+    serde_json::Value::Object(m)
+}
+
+/// Região e ano no manifest e o `infos.json`, se a tabela embutida conhece
+/// a ROM (pelo CRC32). `false` = não conhece; nada muda.
+pub fn aplicar_infos(b: &mut Builder) -> Result<bool> {
+    let crc = b.manifest_mut().rom_crc32.clone();
+    let Some(i) = sixteen_domain::infos::lookup(&crc) else {
+        return Ok(false);
+    };
+    let m = b.manifest_mut();
+    m.region = i.region.clone();
+    m.year = i
+        .year
+        .as_deref()
+        .and_then(|y| y.get(..4))
+        .and_then(|y| y.parse().ok());
+    b.asset("infos.json", serde_json::to_vec_pretty(&infos_json(&i))?)?;
+    Ok(true)
 }
 
 /// A arte do cartucho como PNG (outro formato é convertido).
@@ -169,6 +218,7 @@ pub fn migrar_jogo(p: &Pastas, j: &Jogo) -> Result<PathBuf> {
             b.asset(&format!("manual.{ext}"), fs::read(m)?)?;
         }
     }
+    aplicar_infos(&mut b)?;
     let destino = p.roms.join(format!("{}.{EXT}", j.nome));
     b.write(&destino)?;
     // Confere antes de tirar a ROM do lugar: a do `.sixt` tem que ser a mesma

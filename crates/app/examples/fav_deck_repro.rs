@@ -37,7 +37,6 @@ fn main() -> anyhow::Result<()> {
         shot: Some(shot),
         fade_in: None,
         preset_filter: None,
-        ra: None,
         theme: Default::default(),
         night_pick: false,
     };

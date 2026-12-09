@@ -1471,7 +1471,6 @@ dependencies = [
  "image",
  "log",
  "lopdf",
- "md-5",
  "pdfium-render",
  "serde",
  "serde_json",
@@ -1480,7 +1479,6 @@ dependencies = [
  "sixteen-emulation",
  "sixteen-ntsc",
  "sixteen-platform",
- "sixteen-ra",
  "toml 0.8.23",
  "ureq",
  "winres",
@@ -1493,7 +1491,6 @@ version = "1.9.0"
 dependencies = [
  "crc32fast",
  "log",
- "md-5",
  "roxmltree",
  "serde",
  "serde_json",
@@ -1528,14 +1525,6 @@ dependencies = [
  "noto-sans-mono-bitmap",
  "sdl3",
  "thiserror",
-]
-
-[[package]]
-name = "sixteen-ra"
-version = "1.9.0"
-dependencies = [
- "cc",
- "log",
 ]
 
 [[package]]

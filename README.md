@@ -91,17 +91,17 @@ cartridge and its **manual (PDF) paged inside the TV**. Search, favorites,
 
 ### 100% gamepad (built for the Steam Deck)
 
-Everything works with a controller — shelf, settings, achievements login,
+Everything works with a controller — shelf, settings,
 screenshot captions — with an **on-screen keyboard** when you need to type.
 In game, hold **Select + Start** for the game menu (save/load state,
-screenshot, notes, achievements, reset, eject). The left stick works as the
+screenshot, notes, reset, eject). The left stick works as the
 D-pad. The controls screen draws a Super Nintendo pad and lights up what you
 press, with Xbox, PlayStation or Nintendo button names, and players 1 and 2
 each get their own mapping.
 
 | Controls | On-screen keyboard |
 | --- | --- |
-| ![Controls screen with a drawn SNES controller](site/assets/controls.jpg) | ![On-screen keyboard typing the RetroAchievements password](site/assets/keyboard.jpg) |
+| ![Controls screen with a drawn SNES controller](site/assets/controls.jpg) | ![On-screen keyboard](site/assets/keyboard.jpg) |
 
 On the Steam Deck, SixteeN uses the native 1280×800 resolution and keeps
 battery use low: still screens drop to 20–30 fps, a minimized window draws
@@ -116,8 +116,6 @@ the output down.
 - **Cheat Genius**: a 90s-accessory-style cheat screen that runs before the
   game, with each game's cheat list, and a code pad for your own Game Genie
   and RAM codes.
-- **[RetroAchievements](https://retroachievements.org)**: hardcore or
-  softcore, unlocks on the TV's chin, progress on the shelf.
 - **Console manual**: SixteeN's own 10-page manual, opened inside the TV.
 - English and Brazilian Portuguese interface.
 
@@ -208,8 +206,8 @@ Four layers; dependencies only point down.
 | Emulation | `sixteen-emulation` | libretro core loaded at runtime, run loop |
 | Platform | `sixteen-platform` | SDL3: the cabinet (TV, CRT tube, console panel), audio, gamepads |
 
-`sixteen-ntsc` is a separate leaf crate (Blargg's `snes_ntsc`, vendored) and
-`sixteen-ra` holds the RetroAchievements client. The technical manual is in
+`sixteen-ntsc` is a separate leaf crate (Blargg's `snes_ntsc`, vendored).
+The technical manual is in
 [`docs/manual-tecnico.md`](docs/manual-tecnico.md) (Portuguese).
 
 ## Versioning and licenses
@@ -222,4 +220,3 @@ SixteeN is [MIT-licensed](LICENSE). snes9x has its own **non-commercial**
 license, which is why the core is never bundled and SixteeN stays
 non-commercial. Third-party licenses are in
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
-RetroAchievements is a third-party service and needs its own account.

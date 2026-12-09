@@ -368,30 +368,6 @@ fn extract(a: &Args) -> Result<String> {
 }
 
 /// O `infos.json` de um jogo a partir da tabela embutida.
-fn infos_json(i: &sixteen_domain::InfosData) -> serde_json::Value {
-    let mut m = serde_json::Map::new();
-    m.insert("name".into(), i.name.clone().into());
-    let campos = [
-        ("year", &i.year),
-        ("publisher", &i.publisher),
-        ("region", &i.region),
-        ("igdb_rating", &i.nota),
-        ("critic_rating", &i.nota_critica),
-    ];
-    for (k, v) in campos {
-        if let Some(v) = v {
-            m.insert(k.into(), v.clone().into());
-        }
-    }
-    if let Some(v) = i.hltb_main {
-        m.insert("hltb_main_minutes".into(), v.into());
-    }
-    if let Some(v) = i.hltb_extra {
-        m.insert("hltb_extra_minutes".into(), v.into());
-    }
-    serde_json::Value::Object(m)
-}
-
 fn infos(a: &Args) -> Result<String> {
     a.only(&[])?;
     if a.pos.is_empty() {
@@ -402,20 +378,12 @@ fn infos(a: &Args) -> Result<String> {
     for file in &a.pos {
         let s = Sixt::open(file).with_context(|| file.clone())?;
         let mut b = Builder::from_sixt(&s).with_context(|| file.clone())?;
-        let crc = b.manifest_mut().rom_crc32.clone();
-        let Some(i) = sixteen_domain::infos::lookup(&crc) else {
+        if !sixteen_app::migrar::aplicar_infos(&mut b)? {
+            let crc = b.manifest_mut().rom_crc32.clone();
             sem += 1;
             out += &format!("sem infos  {file} (crc32 {crc})\n");
             continue;
-        };
-        let m = b.manifest_mut();
-        m.region = i.region.clone();
-        m.year = i
-            .year
-            .as_deref()
-            .and_then(|y| y.get(..4))
-            .and_then(|y| y.parse().ok());
-        b.asset("infos.json", serde_json::to_vec_pretty(&infos_json(&i))?)?;
+        }
         b.write(Path::new(file))?;
         ok += 1;
     }

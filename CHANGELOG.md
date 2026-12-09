@@ -24,6 +24,10 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
   e extrai (`extract`) arquivos `.sixt`. `sixt infos` grava no `.sixt` um
   `infos.json` com ano, publisher, região, notas e tempos do HowLongToBeat
   da tabela embutida.
+- Estante: jogo que ainda não é `.sixt` (ROM solta ou `.zip`) ganha o
+  botão "Criar .sixt" no painel. Ele monta o arquivo com as artes e o
+  manual de `assets/` e as infos da tabela embutida, em segundo plano;
+  a ROM solta vai para `backup-2.0/roms/` e a estante recarrega.
 - `migrar-2`: transforma a biblioteca da 1.x em `.sixt`. Sem argumentos só
   mostra o plano; `--aplicar` migra. Nada é apagado — as ROMs soltas vão
   para `backup-2.0/roms/`, e as artes e os manuais ficam em `assets/`.
@@ -32,6 +36,16 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
   ordem natural), ou uma imagem só (`<nome da rom>.jpg`). Aparece na aba
   manual e abre no mesmo leitor do PDF, com a mesma navegação; só as
   páginas pedidas são decodificadas.
+
+### Removido
+
+- RetroAchievements: a seção "conquistas" das configurações (login,
+  token, modo hardcore), o selo "RA ATIVADO" no queixo da TV, o aviso e o
+  som de conquista, o botão e o progresso de conquistas na estante e o
+  comando "Conquistas" no menu do jogo. Save states, cheats e run-ahead
+  não têm mais bloqueio de hardcore. As chaves `ra_*` de um
+  `sixteen.cfg` antigo são ignoradas, e a pasta `retroachievements/`
+  pode ser apagada.
 
 ### Corrigido
 
