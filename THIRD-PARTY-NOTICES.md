@@ -155,6 +155,14 @@ verificação de integridade SHA-256 do core snes9x baixado (ver
 (MIT/Apache-2.0) e [crc32fast](https://github.com/srijs/rust-crc32fast)
 (MIT/Apache-2.0).
 
+## zstd (crates Rust + biblioteca C)
+
+Compressão dos blocos do contêiner `.sixt` (ver `crates/domain/src/sixt.rs`):
+os crates [zstd, zstd-safe e zstd-sys](https://github.com/gyscos/zstd-rs)
+(MIT/Apache-2.0) compilam a biblioteca C
+[Zstandard](https://github.com/facebook/zstd) da Meta, sob licença **BSD**
+(BSD-3-Clause, com partes BSD-2-Clause).
+
 ## zip (crate Rust)
 
 Abertura de ROMs `.zip` e do pacote do core snes9x: [zip](https://github.com/zip-rs/zip2)
