@@ -16,9 +16,14 @@ https://docs.flathub.org/docs/for-app-authors/submission
 | `../io.github.ticianocorral.sixteen.desktop` | Desktop file upstream, inglês + pt-BR |
 | `DESCRICAO-PR.md` (aqui) | Rascunho em inglês do corpo do PR |
 
-O flatpak de publicação própria (`dev.ticianocorral.sixteen.yml`) ficou
-alinhado com o do Flathub (runtime 26.08, `--device=dri`+`udev`, sem
-`--filesystem=home`), mantendo o build com rustup próprio.
+O flatpak de publicação própria (`../io.github.ticianocorral.sixteen.yml`,
+bundle `.flatpak` das Releases) usa **o mesmo app ID, desktop file e
+metainfo** do Flathub, mantendo o build com rustup próprio. O ID antigo
+`dev.ticianocorral.sixteen` foi aposentado: a metainfo o declara em
+`<provides>`/`<replaces>`, o desktop file em `X-Flatpak-RenamedFrom`, e
+quem tinha o bundle antigo copia os dados com `../migrar-de-dev-id.sh`
+(bundles não têm EOL-rebase de remote, e o sandbox do app novo não enxerga
+`~/.var/app` do antigo).
 
 ## Decisões tomadas (confirme)
 

@@ -93,16 +93,33 @@ document.querySelectorAll("[data-seletor-para]").forEach((grupo) => {
 
 aplicarIdioma(document.documentElement.dataset.lang === "pt" ? "pt" : "en");
 
-// Versão real da última release (o texto fixo no HTML é o fallback).
+// Versão real da release mais nova (pré-releases incluídas: a 2.0 é beta).
+// O texto fixo no HTML é o piso — a API só troca por uma versão MAIS NOVA,
+// nunca volta para uma release estável mais antiga.
 const selos = document.querySelectorAll("[data-release]");
+function versao(v) {
+  const [nucleo, pre] = String(v).replace(/^v/, "").split("-");
+  return { n: nucleo.split(".").map((x) => parseInt(x, 10) || 0), final: !pre };
+}
+function maisNova(a, b) {
+  const va = versao(a), vb = versao(b);
+  for (let i = 0; i < 3; i++) {
+    if ((va.n[i] || 0) !== (vb.n[i] || 0)) return (va.n[i] || 0) > (vb.n[i] || 0);
+  }
+  return va.final && !vb.final;
+}
 if (selos.length) {
-  fetch(
-    "https://api.github.com/repos/ticianocorral/sixteen/releases/latest"
-  )
+  const atual = selos[0].textContent.trim();
+  fetch("https://api.github.com/repos/ticianocorral/sixteen/releases?per_page=10")
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-    .then((r) => {
-      const tag = String(r.tag_name || "").replace(/^v/, "");
-      if (tag) selos.forEach((s) => (s.textContent = tag));
+    .then((lista) => {
+      let melhor = atual;
+      lista
+        .filter((r) => !r.draft && r.tag_name)
+        .forEach((r) => {
+          if (maisNova(r.tag_name, melhor)) melhor = r.tag_name.replace(/^v/, "");
+        });
+      if (melhor !== atual) selos.forEach((s) => (s.textContent = melhor));
     })
     .catch(() => {}); // sem rede ou rate limit: fica o valor do HTML
 }

@@ -12,7 +12,7 @@ set -euo pipefail
 VERSION="${1:?usage: build-flatpak.sh <version> <out-path>}"
 OUT="${2:?usage: build-flatpak.sh <version> <out-path>}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APPID="dev.ticianocorral.sixteen"
+APPID="io.github.ticianocorral.sixteen"
 REPO="$HERE/.flatpak-repo"
 BUILD="$HERE/.flatpak-build"
 

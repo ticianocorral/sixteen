@@ -12,3 +12,5 @@ Categories=Game;Emulator;
 Keywords=emulator;snes;super nintendo;retro;games
 Keywords[pt_BR]=emulador;snes;super nintendo;retro;jogos
 StartupWMClass=sixteen
+# Mantém atalhos/favoritos do ID antigo (dev.ticianocorral.sixteen).
+X-Flatpak-RenamedFrom=dev.ticianocorral.sixteen.desktop;

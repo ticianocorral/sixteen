@@ -23,15 +23,14 @@ veja o [`CHANGELOG.md`](../CHANGELOG.md) e as notas de implementação em
 5. [Como uma ROM vira jogo](#5-como-uma-rom-vira-jogo)
 6. [A emulação e o core libretro](#6-a-emulação-e-o-core-libretro)
 7. [A apresentação: gabinete, CRT e som](#7-a-apresentação-gabinete-crt-e-som)
-8. [RetroAchievements por dentro](#8-retroachievements-por-dentro)
-9. [Persistência: cada arquivo do app](#9-persistência-cada-arquivo-do-app)
-10. [Configuração (`sixteen.cfg`)](#10-configuração-sixteencfg)
-11. [Atualizações: os três mecanismos](#11-atualizações-os-três-mecanismos)
-12. [Compilar e rodar em desenvolvimento](#12-compilar-e-rodar-em-desenvolvimento)
-13. [Testes e ferramentas de QA](#13-testes-e-ferramentas-de-qa)
-14. [CI/CD e releases](#14-cicd-e-releases)
-15. [Scripts auxiliares](#15-scripts-auxiliares)
-16. [Decisões de projeto e armadilhas conhecidas](#16-decisões-de-projeto-e-armadilhas-conhecidas)
+8. [Persistência: cada arquivo do app](#8-persistência-cada-arquivo-do-app)
+9. [Configuração (`sixteen.cfg`)](#9-configuração-sixteencfg)
+10. [Atualizações: os três mecanismos](#10-atualizações-os-três-mecanismos)
+11. [Compilar e rodar em desenvolvimento](#11-compilar-e-rodar-em-desenvolvimento)
+12. [Testes e ferramentas de QA](#12-testes-e-ferramentas-de-qa)
+13. [CI/CD e releases](#13-cicd-e-releases)
+14. [Scripts auxiliares](#14-scripts-auxiliares)
+15. [Decisões de projeto e armadilhas conhecidas](#15-decisões-de-projeto-e-armadilhas-conhecidas)
 
 ---
 
@@ -50,8 +49,8 @@ Princípios de projeto que explicam quase todas as decisões:
    PNG). Migrar = copiar a pasta.
 2. **Sem raspagem online de metadados.** Ano/editora dos jogos vêm de uma
    tabela embutida no binário (derivada do DAT TOSEC) e, opcionalmente, de
-   um arquivo DAT No-Intro local. A única rede usada por padrão é a do
-   RetroAchievements (se você logar) e a das atualizações.
+   um arquivo DAT No-Intro local. A única rede usada é a do download do
+   núcleo e a das atualizações.
 3. **O app não distribui conteúdo de jogo.** A ROM é do usuário; o core
    (snes9x) é baixado pelo próprio usuário pela interface. Por isso os
    pacotes de release não incluem nem um nem outro.
@@ -71,7 +70,6 @@ metáfora:
 | A TV de tubo + o móvel | A janela desenhada: CRT, painel, estante | `crates/platform` (SDL3 desenha tudo) |
 | A placa-mãe que roda o jogo | O **core** `snes9x` (um "chip" que o app carrega em tempo real) | `crates/emulation` |
 | O cartucho | O arquivo de ROM e sua identidade (hash, nome, capa) | `crates/domain` |
-| O placar/oficial de conquistas | O serviço RetroAchievements | `crates/ra` + `crates/app/src/ra.rs` |
 | A pessoa ligando o console | A lógica do app: telas, menus, fluxos | `crates/app` |
 
 Dois detalhes que valem ouro para entender o resto:
@@ -90,27 +88,26 @@ Dois detalhes que valem ouro para entender o resto:
 
 ## 3. Organização do código
 
-É um **workspace Cargo** com 6 *crates* (as "caixas" de código Rust; pense
+É um **workspace Cargo** com 5 *crates* (as "caixas" de código Rust; pense
 nelas como módulos/bibliotecas). A versão é única para todo o workspace —
 hoje **1.1.5** — e as dependências apontam **só para baixo**:
 
 ```
                 sixteen-app   (binários + lógica de aplicação)
-               /   |    |    \
-              /    |    |     \
-     emulation  platform domain  ra
-          \        |      |     /
-           \       |      |    /
+               /       |       \
+              /        |        \
+     emulation     platform     domain
+                       |
+                       |
             (ntsc — filtro NTSC, crate folha usado pela platform/app)
 ```
 
 | Crate | Nome do pacote | Responsabilidade | Depende de |
 |---|---|---|---|
-| `crates/app` | `sixteen-app` | Os 3 binários, as telas (idle, estante, configurações), o laço de jogo (`runner`), atualizações, cola com RA | todos abaixo |
+| `crates/app` | `sixteen-app` | Os 3 binários, as telas (idle, estante, configurações), o laço de jogo (`runner`), atualizações | todos abaixo |
 | `crates/domain` | `sixteen-domain` | Identificar ROMs (hashes), catálogo da estante, nomes No-Intro/TOSEC, banco de cheats | nada do app |
 | `crates/emulation` | `sixteen-emulation` | Carregar o core libretro em runtime e conversar com ele (frames, áudio, saves, cheats) | nada (nem SDL) |
 | `crates/platform` | `sixteen-platform` | SDL3: janela, desenho do gabinete/CRT, áudio, mouse/teclado/controle | `ntsc` |
-| `crates/ra` | `sixteen-ra` | Wrapper seguro do motor de conquistas rcheevos (C, vendorizado) | nada |
 | `crates/ntsc` | `sixteen-ntsc` | O filtro de TV antiga (blargg `snes_ntsc` vendorizado) | nada |
 
 **Três binários** saem de `crates/app/src/bin/`:
@@ -189,8 +186,7 @@ hashes CRC32 + SHA1 (sempre DESCARTANDO o cabeçalho de 512 bytes
    │       →  nome interno do cabeçalho SNES  →  nome do arquivo
    │     (ano/editora: DAT No-Intro → tabela TOSEC embutida no binário)
    ▼
-   │  4. ESTANTE mostra capa (assets/cover/<nome do arquivo>.png) e
-   │     identifica o jogo no RetroAchievements (hash MD5 próprio — §8)
+   │  4. ESTANTE mostra capa (assets/cover/<nome do arquivo>.png)
    ▼
    │  5. JOGO: bytes da ROM vão para o core (retro_load_game)
    │     + SRAM anterior é reinjetada (saves/<nome>/sram.srm)
@@ -254,26 +250,20 @@ Enquanto o console está **ligado**, a cada volta do laço:
 2. Chama `core.run()` → o core devolve frame + áudio.
 3. O áudio entra numa fila com limite (~0,15 s) que **paca o laço** — é o
    áudio que define a velocidade do jogo, não um timer.
-4. A conquistas são avaliadas **contra a memória RAM real do SNES**
-   (lida sem cópia do core) — antes de qualquer frame especulativo do
-   run-ahead, para não registrar eventos de quadros que nunca "existiram".
-5. O frame passa pelo filtro NTSC e vai para o tubo.
-6. A cada ~10 s (600 quadros), a SRAM é gravada em disco, se mudou.
+4. O frame passa pelo filtro NTSC e vai para o tubo.
+5. A cada ~10 s (600 quadros), a SRAM é gravada em disco, se mudou.
 
 **Run-ahead:** com valor N, o app salva um state, roda N quadros à frente
 (descartando o que produzem) só para *ler* os botões com antecedência e
-reduzir latência; depois rebobina e apresenta o quadro "de agora". Por
-isso é desligado no modo hardcore (seria borda no princípio do desafio).
+reduzir latência; depois rebobina e apresenta o quadro "de agora".
 
 **Power/Reset/Eject no app:**
 
 - **Power off** salva a SRAM, congela o cronômetro de sessão e suspende o
   core na memória. **Power on** retoma do mesmo ponto sem recarregar
   nada (enquanto o processo viver).
-- **Reset** chama `retro_reset` e rearma os contadores de conquistas
-  (progresso já ganho permanece).
-- **Eject** só é aceito desligado (no desenho, o botão "trava"); salva o
-  progresso RA e devolve o controle para a tela inicial.
+- **Reset** chama `retro_reset`.
+- **Eject** só é aceito desligado (no desenho, o botão "trava"); e devolve o controle para a tela inicial.
 
 ---
 
@@ -303,68 +293,19 @@ Componentes visuais que valem conhecer:
   busca).
 - **Áudio:** dois caminhos — o áudio **do jogo** (fila S16 na taxa que o
   core declarou) e **foleys do console** (WAVs curtos embutidos no
-  binário: inserir, ejetar, power on/off, reset, conquista). Sem
+  binário: inserir, ejetar, power on/off, reset). Sem
   dispositivo de áudio, há bipes sintetizados como fallback.
 - **Entrada:** teclado mapeia só a porta 1 de jogo (padrão: setas, Z=B,
   X=A, A=Y, S=X, Q=L, W=R, Enter=Start, Shift dir.=Select); controles
   USB/Bluetooth ocupam as 2 portas, com hotplug. Todo o resto da interface
   é mouse + gamepad (A confirma, B volta). Digitação por teclado só
-  existe nos campos de texto (anotações, busca, configuração de RA). O
+  existe nos campos de texto (anotações, busca). O
   **código Konami** (↑↑↓↓←→←→BA) é escutado apenas na tela inicial e liga
   o modo dev para a sessão.
 
 ---
 
-## 8. RetroAchievements por dentro
-
-O RA tem duas metades: **rede** (em `crates/app/src/ra.rs`) e **motor**
-(vendor C, em `crates/ra`).
-
-### Identificação do jogo
-
-O RA não usa o nome do arquivo: usa um **hash MD5 da ROM** (descartando
-cabeçalho de copiadora, quando o tamanho indica que existe). O app pede
-ao serviço, "qual jogo tem este hash?", e guarda a resposta em
-`retroachievements/ra-cache/<hash>.json`. Um hash que o serviço não
-conhece é cacheado como **arquivo vazio** — para não perguntar de novo a
-todo momento.
-
-### O motor de conquistas (rcheevos)
-
-Cada conquista tem uma expressão de lógica (ex.: `0xH0042=10` — "o byte
-da memória 0x0042 vale 10"). O crate `ra` compila o rcheevos (vendorizado,
-um subconjunto sem Lua/discos) e expõe uma sessão segura em Rust:
-
-- Ao abrir um jogo, as conquistas conhecidas são **ativadas** no motor.
-- A cada quadro, o app entrega a **RAM real do SNES** ao motor (`tick`);
-  quando uma lógica completa, o motor dispara um evento com o id da
-  conquista.
-- O estado da sessão (contadores parciais de cada lógica) pode ser
-  serializado — é o arquivo `.rap` por jogo; **Reset** do console rearma
-  os contadores, mas o que já foi ganho permanece.
-- Testes de integração reais (`crates/ra/tests/runtime.rs`) disparam uma
-  conquista sintética escrevendo na memória.
-
-### Login e envio
-
-- **Senha** (Configurações → conquistas) faz login na rota Connect e
-  devolve um **token de sessão** — é ele que autoriza o envio de
-  conquistas. **A senha nunca é gravada em disco**; só o token (no
-  `sixteen.cfg`).
-- O **token da web API** (do site, aba Settings → Keys) serve só para
-  leitura de metadados e para o botão "Testar login". É opcional.
-- Ao desbloquear, o app: grava o evento **localmente primeiro**
-  (`ra-earned/<hash>.json` — para nunca perder/duplicar), toca o som,
-  mostra o OSD no queixo por 6 s, e envia ao servidor numa thread à parte
-  com 3 tentativas. Esgotadas as tentativas, o evento vai para
-  `ra-pending.jsonl`.
-- **Hardcore** é um flag da sessão: bloqueia cheats, save states,
-  loadstates e run-ahead, e marca o envio como hardcore (`h=1`). Padrão:
-  ligado.
-
----
-
-## 9. Persistência: cada arquivo do app
+## 8. Persistência: cada arquivo do app
 
 Raiz por sistema (definida em `crates/app/src/dirs.rs`):
 
@@ -398,16 +339,8 @@ Raiz por sistema (definida em `crates/app/src/dirs.rs`):
 │   ├── 01.png … 15.png        álbum de prints
 │   ├── 01.txt … 15.txt        notas de texto (máx. 240 caracteres cada)
 │   └── slots.json             metadados: fixado? legenda do print?
-├── retroachievements/
-│   ├── ra-cache/<md5>.json    identificação do jogo (verbatim do serviço;
-│   │                          arquivo vazio = jogo desconhecido)
-│   ├── ra-cache/earned/<id>.json  conquistas ganhas segundo o servidor
-│   ├── ra-cache/badges/*.png  badges das conquistas
-│   ├── ra-earned/<md5>.json   conquistas ganhas localmente {"id": hardcore?}
-│   ├── ra-progress/<md5>.rap  estado da sessão rcheevos (contadores)
-│   └── ra-pending.jsonl       unlocks que não conseguiram ser enviados
 ├── config/
-│   ├── sixteen.cfg          preferências (TOML — ver §10)
+│   ├── sixteen.cfg          preferências (TOML — ver §9)
 │   ├── nointro.dat            DAT No-Intro (XML Logiqx ou clrmamepro)
 │   ├── library.json           catálogo persistido (por SHA1: favorito,
 │   │                          playtime agregado, título custom, datas)
@@ -432,21 +365,17 @@ usando `lopdf` + `image`.)
 
 ---
 
-## 10. Configuração (`sixteen.cfg`)
+## 9. Configuração (`sixteen.cfg`)
 
 Arquivo TOML de texto em `config/sixteen.cfg`. A tela de Configurações
 grava nele a cada mudança; nada de "Aplicar". Chaves:
 
 | Chave | Padrão | O que é |
 |---|---|---|
-| `runahead` | 1 | quadros de antecipação (0–4 na UI; hardcore força 0) |
+| `runahead` | 1 | quadros de antecipação (0–4 na UI) |
 | `fullscreen` | `true` | abrir em tela cheia |
 | `check_updates_on_start` | `true` | checar atualizações ao abrir |
 | `hiss_on_static` | `false` | chiado de fundo na estática |
-| `ra_user` | — | usuário RetroAchievements |
-| `ra_token` | — | web API key (opcional; metadados/teste de login) |
-| `ra_connect` | — | token de sessão Connect (gravado ao logar por senha) |
-| `ra_hardcore` | `true` | modo hardcore |
 | `[keyboard]` / `[gamepad]` | — | remapeamento dos botões de jogar (ação → tecla SDL / botão SDL) |
 
 Ordem de resolução do arquivo: flag `--config` → variável de ambiente
@@ -456,7 +385,7 @@ remapeáveis) são ignorados com aviso no log.
 
 ---
 
-## 11. Atualizações: os três mecanismos
+## 10. Atualizações: os três mecanismos
 
 Todos seguem o mesmo princípio: **nunca atrapalhar o usuário** — checagem
 silenciosa em thread, resultado vira uma setinha verde no queixo da tela
@@ -501,7 +430,7 @@ individuais são puladas com aviso; ROM já canônica vira "nothing to do".
 
 ---
 
-## 12. Compilar e rodar em desenvolvimento
+## 11. Compilar e rodar em desenvolvimento
 
 Pré-requisitos: Rust estável (`rust-toolchain.toml` fixa a versão) e SDL3
 do sistema (`brew install sdl3` no macOS; no Linux, os pacotes de dev do
@@ -531,7 +460,7 @@ cargo run -p sixteen-emulation --example probe -- <core>
 Variáveis de ambiente: `SIXTEEN_CORE` (caminho do core),
 `SIXTEEN_CONFIG` (caminho do cfg), `SIXTEEN_EXEMPLO_ZIP_URL`
 (sobrepõe a URL do zip de exemplo do modo dev), `RUST_LOG` (nível de log),
-`SIXTEEN_TRACE=1` (ver §13).
+`SIXTEEN_TRACE=1` (ver §12).
 
 No macOS, `scripts/install-macos.sh` compila e instala em
 `/Applications/SixteeN.app` (assinatura ad-hoc) — o caminho rápido
@@ -539,7 +468,7 @@ No macOS, `scripts/install-macos.sh` compila e instala em
 
 ---
 
-## 13. Testes e ferramentas de QA
+## 12. Testes e ferramentas de QA
 
 ### Suíte de testes
 
@@ -555,9 +484,8 @@ Cobrem: identificação de ROM (cabeçalho, hashes), catálogo (ordens,
 títulos), DAT (XML e clrmamepro), cheats (inclui **regressões de
 segurança**: códigos com placeholder ou acima de 96 caracteres são
 excluídos na geração porque estouravam um buffer no core), config
-(roundtrip), remapeamento, RA (hash de copiadora, parse de lógica,
-medalhas), atualizações (comparação de versões, instalação atômica) e o
-motor rcheevos (integração real com memória sintética).
+(roundtrip), remapeamento e atualizações (comparação de versões,
+instalação atômica).
 
 ### Regressão visual (golden images)
 
@@ -610,21 +538,18 @@ cargo run --bin emu-run -- --debug-shot-pause --shot pausa.bmp
   `info`; para o detalhe todo, rode com `RUST_LOG=debug`. Para capturar:
   `…/sixteen 2> log.txt`. O log registra: carregamento de config,
   contagem de ROMs, versão do core, identificação de cada ROM (crc32,
-  sha1, mapper), SRAM salva/carregada, cheats aplicados, sessão RA e
-  envios, updates aplicados, migrações.
+  sha1, mapper), SRAM salva/carregada, cheats aplicados, updates aplicados, migrações.
 - **Performance:** `SIXTEEN_TRACE=1` emite avisos quando uma fase do
   frame passa de ~2 ms (`poll`, `present`, atraso de pacing) — é o jeito
   rápido de localizar travadas de frame.
 - **Sintomas clássicos e onde olhar:**
   - "atualizei o núcleo e a versão não muda" → o texto exibido é a
     versão **do binário**; entre builds sem commit novo upstream a string
-    é igual de propósito (§11.2). Log `info` mostra o que carregou.
+    é igual de propósito (§10.2). Log `info` mostra o que carregou.
   - "a estante não mostra meu jogo" → o jogo pulou na varredura (log de
     aviso na varredura: ilegível, pequeno demais, ou zip sem ROM dentro).
   - "perdi save ao renomear ROM" → conferir se a pasta `saves/<nome
     antigo>/` foi movida (o renomear só move quando o CRC32 casa no DAT).
-  - conquistas não disparam → conferir no log se a sessão RA abriu e se
-    o jogo foi identificado (`ra-cache/<hash>.json` vazio = desconhecido).
 
 ### Exemplos (`examples/`) úteis para reproduzir bugs
 
@@ -633,7 +558,6 @@ cargo run --bin emu-run -- --debug-shot-pause --shot pausa.bmp
 | `core_refresh_probe` (app) | reproduzir o diagnóstico de "sobrescrever dylib em uso" (histórico da 1.1.3) |
 | `fav_deck_repro` (app) | reproduzir o layout da estante em 1280×800 com favoritos (histórico da 1.1.2), com cliques sintéticos |
 | `strip_click_repro` (app) | repro das setas de rolagem das faixas |
-| `ra_osd_mock` (app) | gerar a notificação de conquista em BMP (usado nas mockups de `docs/mocks/`) |
 | `setup_shot`, `devmode_shot` (app) | telas de setup e do modo dev |
 | `manual_dump` (app) | despejar as páginas de um PDF como PNG (diagnóstico do leitor de manuais) |
 | `state_check` (emulation) | sanidade de save state + SRAM: roda 600 quadros diretos vs salvar no 300 e carregar, compara os frames |
@@ -641,7 +565,7 @@ cargo run --bin emu-run -- --debug-shot-pause --shot pausa.bmp
 
 ---
 
-## 14. CI/CD e releases
+## 13. CI/CD e releases
 
 - **`ci.yml`** — a cada push/PR, matriz nos 3 sistemas: `cargo fmt
   --check`, `cargo clippy -D warnings`, `cargo build` e `cargo test`
@@ -661,7 +585,7 @@ em `Cargo.toml`), cada release gera tag + entrada no `CHANGELOG.md`
 
 ---
 
-## 15. Scripts auxiliares
+## 14. Scripts auxiliares
 
 Em `scripts/`, Python/bash de manutenção — não fazem parte do app:
 
@@ -675,7 +599,7 @@ Em `scripts/`, Python/bash de manutenção — não fazem parte do app:
 
 ---
 
-## 16. Decisões de projeto e armadilhas conhecidas
+## 15. Decisões de projeto e armadilhas conhecidas
 
 Coisas que pareceriam bugs mas são decisões (ou foram bugs reais, já com
 regressão coberta) — leitura recomendada antes de abrir uma ocorrência:
@@ -694,22 +618,17 @@ regressão coberta) — leitura recomendada antes de abrir uma ocorrência:
    um jogo pode legítimamente não ter cheats.
 5. **A seta de update do núcleo não acende a cada nightly.** Desde a
    1.1.3 a comparação é por commit do snes9x, não por data do build.
-6. **"Unsupported Game Version"** — a identificação RA marca jogos fora
-   do registro oficial; o botão Conquistas da estante aparece desativado
-   com o motivo, não sumido.
-7. **A senha do RA nunca toca o disco** — o cfg guarda só o token Connect.
-   Apagar `ra_connect` do cfg desloga a conta.
-8. **O modo dev (Konami) é efêmero**: vale só para a sessão, nada é
+6. **O modo dev (Konami) é efêmero**: vale só para a sessão, nada é
    persistido.
-9. **Estante em tela baixa** (Steam Deck 1280×800): a faixa "jogados
+7. **Estante em tela baixa** (Steam Deck 1280×800): a faixa "jogados
    recentemente" cede lugar a "favoritos" para os tiles grandes
    sobreviverem (1.1.2).
-10. **Mensagem "ao lado do executável" na estante vazia** descreve a
+8. **Mensagem "ao lado do executável" na estante vazia** descreve a
     convenção do Windows/Linux; no macOS a pasta real é
     `~/Documents/SixteeN` — diferença conhecida de texto.
-11. **Um jogo por vez.** Só existe um cartucho no slot: ejetar é o caminho
+9. **Um jogo por vez.** Só existe um cartucho no slot: ejetar é o caminho
     para trocar de jogo (e ejetar exige desligar).
-12. **Sem logs em arquivo, por projeto.** Tudo vai ao stderr; para
+10. **Sem logs em arquivo, por projeto.** Tudo vai ao stderr; para
     capturar, rode o binário pelo terminal com `2> arquivo.log`.
 
 ---

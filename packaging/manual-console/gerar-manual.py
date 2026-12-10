@@ -236,8 +236,8 @@ def tela_inicial():
             "opens this manual on the tube. Use < page and page > to flip through, and "
             "back to close it.")),
         (t("Configurações", "Settings"), t(
-            "idioma, vídeo, controles, núcleo e conquistas.",
-            "language, video, controls, core and achievements.")),
+            "idioma, vídeo, controles e núcleo.",
+            "language, video, controls and core.")),
     ], larg_rotulo=280)
     y = secao(d, y + 10, t("Na TV", "On the TV"))
     itens(d, y, [
@@ -283,9 +283,6 @@ def estante():
                      "the game's PDF manual, opened on the tube.")),
         (t("cartucho", "cartridge"), t("a arte do cartucho, ampliada.",
                                        "the cartridge art, zoomed in.")),
-        (t("Conquistas", "Achievements"), t(
-            "a lista do RetroAchievements, quando o jogo tem conquistas.",
-            "the RetroAchievements list, when the game has achievements.")),
     ], larg_rotulo=200)
     _rodape(d, 4)
     return im
@@ -478,13 +475,6 @@ def configuracoes():
                                     "downloads or updates snes9x.")),
             ("No-Intro", t("renomeia as ROMs para os nomes No-Intro.",
                            "renames ROMs to their No-Intro names.")),
-        ]),
-        (t("conquistas", "achievements"), [
-            (t("Conta", "Account"), t(
-                "usuário, senha e chave da web API do RetroAchievements. Com a conta "
-                "conectada, o queixo da TV mostra RA ATIVADO.",
-                "RetroAchievements username, password and web API key. With the account "
-                "connected, the TV's chin shows RA ENABLED.")),
         ]),
         (t("controles", "controls"), [
             (t("Remapear", "Remap"), t(

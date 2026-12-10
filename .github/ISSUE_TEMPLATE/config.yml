@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: README and getting started
+    url: https://github.com/ticianocorral/sixteen#getting-started
+    about: Installation, data folder locations and first steps.
+  - name: Releases
+    url: https://github.com/ticianocorral/sixteen/releases
+    about: Check that you are on the latest version before reporting a bug.

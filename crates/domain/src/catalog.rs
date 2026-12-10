@@ -151,12 +151,7 @@ impl RomRow {
         if let Some(n) = &self.internal_name {
             return Cow::Borrowed(n);
         }
-        Cow::Owned(
-            Path::new(&self.path)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| self.path.clone()),
-        )
+        Cow::Owned(crate::library::game_name(Path::new(&self.path)))
     }
 }
 
