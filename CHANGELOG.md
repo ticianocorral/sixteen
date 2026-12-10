@@ -24,6 +24,10 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ### Segurança
 
+- `cargo-deny` volta a passar com as dependências da 2.0: a licença
+  BSD-2-Clause (parte da biblioteca C do zstd, usada pelo `.sixt`) entra na
+  lista permitida e o `serde` 1.0.229, retirado do crates.io, vai para a
+  1.0.230.
 - CI de supply chain com `cargo-deny` (`deny.toml`, workflow
   `supply-chain.yml`, também diário): RustSec (vulnerabilidades, yanked,
   sem manutenção), licenças permitidas e só crates.io como origem. A
