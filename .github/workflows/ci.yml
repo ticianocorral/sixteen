@@ -54,3 +54,63 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --features sixteen-platform/vendored-sdl
+
+  coverage:
+    name: coverage (llvm-cov)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: coverage
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      # Mesmas dependências do job de build: o SDL3 vendorizado precisa delas.
+      - name: Linux system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config \
+            libasound2-dev libpulse-dev libdbus-1-dev libudev-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxfixes-dev libxss-dev libxtst-dev libxrender-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev wayland-protocols libdecor-0-dev \
+            libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev \
+            libdrm-dev libgbm-dev libibus-1.0-dev
+
+      # Só o código Rust do projeto: o C vendorizado (SDL3, snes_ntsc) e os
+      # exemplos de mock ficam de fora do número.
+      - name: Coverage
+        run: |
+          cargo llvm-cov --workspace --features sixteen-platform/vendored-sdl \
+            --ignore-filename-regex '(vendor|examples)/' \
+            --lcov --output-path lcov.info
+          cargo llvm-cov report --ignore-filename-regex '(vendor|examples)/' \
+            --html --output-dir coverage-html
+          {
+            echo '## Cobertura de testes'
+            echo
+            echo '```'
+            cargo llvm-cov report --ignore-filename-regex '(vendor|examples)/' --summary-only
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            lcov.info
+            coverage-html/
