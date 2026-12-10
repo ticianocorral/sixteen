@@ -1,7 +1,7 @@
 # Flatpak do SixteeN — o mesmo binário do AppImage, empacotado no formato
 # do flatpak-builder. O app não é "sandbox-first": ele mantém a raiz de
 # dados portátil (roms/, saves/, core/...), que dentro do sandbox cai em
-# ~/.var/app/dev.ticianocorral.sixteen/data/SixteeN (XDG_DATA_HOME remapeado
+# ~/.var/app/io.github.ticianocorral.sixteen/data/SixteeN (XDG_DATA_HOME remapeado
 # pelo flatpak) — sem permissão extra de filesystem: o app só acessa a
 # própria raiz de dados (ROMs de fora entram copiadas para roms/).
 #
@@ -9,7 +9,12 @@
 # via cmake — ambos presentes no org.freedesktop.Sdk), então não é o formato
 # "fontes declaradas" exigido pelo Flathub; é um flatpak de instalação
 # direta/publicação própria. Idempotente: rode de novo quantas vezes quiser.
-id: dev.ticianocorral.sixteen
+#
+# Mesmo app ID do Flathub (flathub/io.github.ticianocorral.sixteen.yml),
+# desktop file e metainfo — o ID antigo dev.ticianocorral.sixteen foi
+# aposentado (ticianocorral.dev não existe; o Flathub exige domínio próprio).
+# Quem tinha o bundle antigo migra os dados com migrar-de-dev-id.sh.
+id: io.github.ticianocorral.sixteen
 branch: stable
 runtime: org.freedesktop.Platform
 runtime-version: "26.08"
@@ -53,9 +58,13 @@ modules:
       - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | env CARGO_HOME="$PWD/.cargo-home" RUSTUP_HOME="$PWD/.rustup-home" sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
       - env CARGO_HOME="$PWD/.cargo-home" RUSTUP_HOME="$PWD/.rustup-home" "$PWD/.cargo-home/bin/cargo" build --release --bin sixteen --features sixteen-platform/vendored-sdl
       - install -Dm755 target/release/sixteen /app/bin/sixteen
-      - install -Dm644 packaging/flatpak/dev.ticianocorral.sixteen.desktop -t /app/share/applications/
-      - install -Dm644 packaging/flatpak/dev.ticianocorral.sixteen.metainfo.xml -t /app/share/metainfo/
-      - install -Dm644 packaging/linux/sixteen.png /app/share/icons/hicolor/256x256/apps/dev.ticianocorral.sixteen.png
+      - install -Dm644 packaging/flatpak/io.github.ticianocorral.sixteen.desktop -t /app/share/applications/
+      - install -Dm644 packaging/flatpak/io.github.ticianocorral.sixteen.metainfo.xml -t /app/share/metainfo/
+      - install -Dm644 packaging/linux/sixteen.png /app/share/icons/hicolor/256x256/apps/io.github.ticianocorral.sixteen.png
+      - install -Dm644 packaging/linux/sixteen-512.png /app/share/icons/hicolor/512x512/apps/io.github.ticianocorral.sixteen.png
+      - install -Dm644 packaging/linux/sixteen-1024.png /app/share/icons/hicolor/1024x1024/apps/io.github.ticianocorral.sixteen.png
+      - install -Dm644 LICENSE -t /app/share/licenses/io.github.ticianocorral.sixteen/
+      - install -Dm644 THIRD-PARTY-NOTICES.md -t /app/share/licenses/io.github.ticianocorral.sixteen/
     sources:
       - type: dir
         path: ../..

@@ -9,6 +9,34 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ## [Não lançado]
 
+### Alterado
+
+- Flatpak: um único app ID, `io.github.ticianocorral.sixteen` (o exigido pelo
+  Flathub), também no bundle `.flatpak` das Releases. O ID antigo
+  `dev.ticianocorral.sixteen` (domínio inexistente) foi aposentado; a
+  metainfo declara a substituição (`provides`/`replaces`) e o desktop file
+  traz `X-Flatpak-RenamedFrom`. Dados de quem usava o bundle antigo:
+  `packaging/flatpak/migrar-de-dev-id.sh` copia
+  `~/.var/app/dev.ticianocorral.sixteen/data/SixteeN` para o ID novo.
+- Manifest do Flathub: os ícones 256/512/1024 eram instalados com `-t`
+  apontando para o nome do arquivo, o que criava um diretório
+  `….png/sixteen.png`; agora vão para o caminho certo.
+
+### Segurança
+
+- CI de supply chain com `cargo-deny` (`deny.toml`, workflow
+  `supply-chain.yml`, também diário): RustSec (vulnerabilidades, yanked,
+  sem manutenção), licenças permitidas e só crates.io como origem. A
+  primeira passada achou e este release corrige: `url` 2.5.9
+  (RUSTSEC-2026-0592), `serde_json` 1.0.157 (RUSTSEC-2026-0649/0650) e
+  `pin-project-lite` 0.2.19 (0.2.17 yanked). `cargo-sources.json` do
+  Flathub regenerado.
+
+### Removido
+
+- `dist/SixteeN-1.3.2-macos.dmg` (8 MB) saiu do repositório; `dist/` agora é
+  ignorado — os pacotes vivem só nas Releases do GitHub.
+
 ## [2.0.0-beta] - 2026-12-08
 
 ### Alterado

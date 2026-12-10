@@ -14,7 +14,7 @@ body:
         | --- | --- |
         | macOS | `~/Library/Application Support/SixteeN` |
         | Linux / Steam Deck (AppImage) | `~/.local/share/SixteeN` (or `$XDG_DATA_HOME/SixteeN`) |
-        | Linux (Flatpak) | `~/.var/app/dev.ticianocorral.sixteen/data/SixteeN` |
+        | Linux (Flatpak) | `~/.var/app/io.github.ticianocorral.sixteen/data/SixteeN` |
         | Windows | the folder that contains `SixteeN.exe` |
 
         - `crash.log` is at the **root** of that folder (it only exists after a crash).
