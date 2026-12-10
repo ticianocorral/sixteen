@@ -1,0 +1,65 @@
+name: Feature request
+description: Suggest an idea or improvement for SixteeN.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the idea! Requests that keep SixteeN simple and gamepad-friendly are the most likely to land.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the situation or frustration behind the request.
+      placeholder: "When I ..., I wish I could ..."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How would you like it to work? Mention controls (gamepad / keyboard / mouse) if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other ways to solve it, or workarounds you use today.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Shelf / library
+        - Gameplay / emulation
+        - Controls / gamepad
+        - Video / CRT look
+        - .sixt files
+        - Covers, art and manuals
+        - Settings
+        - Packaging / installation
+        - Other
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform it matters most on
+      multiple: true
+      options:
+        - All
+        - macOS
+        - Windows
+        - Linux
+        - Steam Deck
+  - type: textarea
+    id: extra
+    attributes:
+      label: Mockups / references
+      description: Sketches, screenshots or links that illustrate the idea.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues and this was not requested yet.
+          required: true
