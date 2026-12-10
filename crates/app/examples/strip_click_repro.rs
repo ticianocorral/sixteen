@@ -43,7 +43,6 @@ fn main() -> anyhow::Result<()> {
         shot: Some("/tmp/repro_before.bmp".into()),
         fade_in: None,
         preset_filter: None,
-        ra: None,
         theme: Default::default(),
         night_pick: false,
     };

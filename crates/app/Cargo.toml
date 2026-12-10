@@ -19,6 +19,14 @@ path = "src/bin/emu_run.rs"
 name = "selector"
 path = "src/bin/selector.rs"
 
+[[bin]]
+name = "sixt"
+path = "src/bin/sixt.rs"
+
+[[bin]]
+name = "migrar-2"
+path = "src/bin/migrar_2.rs"
+
 [dependencies]
 sixteen-emulation = { path = "../emulation" }
 sixteen-platform = { path = "../platform" }
@@ -27,8 +35,6 @@ sixteen-ntsc = { path = "../ntsc" }
 anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
-md-5.workspace = true
-sixteen-ra.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true

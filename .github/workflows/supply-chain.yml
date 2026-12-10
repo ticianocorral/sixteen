@@ -1,0 +1,39 @@
+name: Supply chain
+
+# cargo-deny (deny.toml): vulnerabilidades e crates yanked/sem manutenção
+# (RustSec), licenças e origem das dependências (só crates.io). O SixteeN
+# baixa e troca binários sozinho (core snes9x, auto-update), então a cadeia
+# de rede/TLS/hash precisa ficar limpa. Workflow separado do CI para não
+# disputar a matriz de build; o agendamento diário pega advisories novos
+# publicados sem nenhuma mudança no código.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-deny:
+    name: cargo-deny (${{ matrix.checks }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        checks:
+          - advisories
+          - bans licenses sources
+    # Advisory novo não deve travar PR sem relação com dependências — só
+    # sinaliza; licenças/origens continuam bloqueando.
+    continue-on-error: ${{ matrix.checks == 'advisories' && github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check ${{ matrix.checks }}
+          arguments: --all-features

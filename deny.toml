@@ -1,0 +1,59 @@
+# cargo-deny — política de supply chain do SixteeN.
+#
+# O app baixa e troca binários sozinho (core snes9x, auto-update), então as
+# dependências que fazem rede, TLS e hash precisam estar livres de
+# vulnerabilidades conhecidas e vir só do crates.io. Rodado pelo workflow
+# .github/workflows/supply-chain.yml; localmente:
+#
+#   cargo install cargo-deny --locked
+#   cargo deny --all-features check
+#
+# Referência: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+# Banco RustSec (https://rustsec.org). Toda vulnerabilidade reprova; crates
+# sem manutenção (unmaintained) e yanked também. Para aceitar um advisory
+# conscientemente, adicione em `ignore` com o motivo:
+#   { id = "RUSTSEC-AAAA-NNNN", reason = "..." },
+unmaintained = "workspace"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Tudo permissivo e compatível com o binário MIT distribuído.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "Unlicense",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+exceptions = [
+    # Crate do próprio workspace (porta do filtro NTSC do blargg, LGPL); os
+    # avisos de licença estão em THIRD-PARTY-NOTICES.md.
+    { allow = ["LGPL-2.1-or-later"], crate = "sixteen-ntsc" },
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Só crates.io — nada de dependência git ou registro alternativo sem revisão.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

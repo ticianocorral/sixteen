@@ -25,6 +25,16 @@ pub const ARCHIVE_EXTS: [&str; 1] = ["zip"];
 /// the shelf) wants raw ROM bytes; only the file system hands out zips.
 pub fn load_rom(path: &Path) -> std::io::Result<Vec<u8>> {
     let bytes = fs::read(path)?;
+    if is_sixt(path) {
+        return crate::sixt::Sixt::open(path)
+            .and_then(|s| s.rom())
+            .map_err(|e| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("{}: {e}", path.display()),
+                )
+            });
+    }
     if !is_archive(path) {
         return Ok(bytes);
     }
@@ -107,7 +117,7 @@ fn is_archive(path: &Path) -> bool {
 /// Hash/identify the ROM at `path` — `RomId::from_path`, except an archive
 /// gets its inner ROM's bytes hashed instead of the zip wrapper's.
 fn rom_id(path: &Path) -> Result<RomId, crate::rom::RomError> {
-    if !is_archive(path) {
+    if !is_archive(path) && !is_sixt(path) {
         return RomId::from_path(path);
     }
     match load_rom(path) {
@@ -119,11 +129,29 @@ fn rom_id(path: &Path) -> Result<RomId, crate::rom::RomError> {
     }
 }
 
+/// O nome do jogo de `path` — o nome do arquivo sem extensão
+/// (`Aladdin (USA).sixt` → `Aladdin (USA)`). É a chave das artes, do
+/// manual, das notas e dos saves.
+pub fn game_name(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "???".to_string())
+}
+
+/// Um contêiner `.sixt` (2.0)?
+pub fn is_sixt(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(crate::sixt::EXT))
+}
+
 /// One ROM file found on disk, already hashed.
 #[derive(Debug, Clone)]
 pub struct ScannedRom {
     pub path: PathBuf,
     pub id: RomId,
+    /// Tamanho da ROM em bytes (com o cabeçalho de copiadora, se houver) —
+    /// para `.zip` e `.sixt`, o da ROM de dentro.
     pub file_size: u64,
     /// mtime, if the OS gave us one — used to order "recently added".
     pub modified: Option<SystemTime>,
@@ -165,7 +193,7 @@ pub fn scan_with(dir: &Path, cache: &mut HashCache) -> std::io::Result<Vec<Scann
                 stack.push(path);
                 continue;
             }
-            if !ft.is_file() || !(has_rom_ext(&path) || is_archive(&path)) {
+            if !ft.is_file() || !(has_rom_ext(&path) || is_archive(&path) || is_sixt(&path)) {
                 continue;
             }
             let meta = entry.metadata().ok();
@@ -197,7 +225,10 @@ pub fn scan_with(dir: &Path, cache: &mut HashCache) -> std::io::Result<Vec<Scann
                 },
             };
             out.push(ScannedRom {
-                file_size: size,
+                // O tamanho da ROM, não do arquivo: num .zip ou .sixt o
+                // arquivo traz compressão e arte junto (o "megs" do painel
+                // sai daqui).
+                file_size: (id.header_len + id.rom_len) as u64,
                 modified,
                 path,
                 id,
@@ -333,6 +364,35 @@ mod tests {
         assert!(reloaded.lookup(&path, size, modified).is_some());
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn scan_and_load_see_the_rom_inside_a_sixt() {
+        let root = std::env::temp_dir().join(format!("sixt-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let rom: Vec<u8> = (0..0x8000u32).map(|i| (i % 253) as u8).collect();
+        let path = root.join("Game (USA).sixt");
+        crate::sixt::Builder::new(&rom, "Game (USA).sfc")
+            .unwrap()
+            .write(&path)
+            .unwrap();
+        // Um .sixt quebrado é pulado, não derruba a varredura.
+        std::fs::write(root.join("Quebrado.sixt"), b"lixo").unwrap();
+
+        let scanned = scan(&root).unwrap();
+        assert_eq!(scanned.len(), 1);
+        assert_eq!(scanned[0].path, path);
+        assert_eq!(scanned[0].id.sha1, RomId::from_bytes(&rom).unwrap().sha1);
+        assert_eq!(
+            scanned[0].file_size,
+            rom.len() as u64,
+            "tamanho da rom, não do .sixt"
+        );
+        assert_eq!(load_rom(&path).unwrap(), rom);
+        assert_eq!(game_name(&path), "Game (USA)");
+        assert!(load_rom(&root.join("Quebrado.sixt")).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// A minimal valid zip holding `name` -> `bytes`, written to `dir`.

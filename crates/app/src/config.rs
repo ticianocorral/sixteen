@@ -69,23 +69,6 @@ pub struct Config {
     pub screen_look: ScreenLook,
     /// As linhas e a máscara (`screen_lines`), à parte do sinal.
     pub screen_lines: ScreenLines,
-    /// RetroAchievements account (plan: `docs/plano-retroachievements.md`,
-    /// fase 1) — the username and the web-API token the user generates on
-    /// retroachievements.org (Settings → Web API). Both empty (the default)
-    /// keeps every RA feature off: no network call, no UI beyond the
-    /// settings rows themselves.
-    pub ra_user: String,
-    pub ra_token: String,
-    /// Hardcore mode for achievements (default on once an account exists) —
-    /// cheats/savestates/run-ahead lock during play. Meaningful from fase 3
-    /// on; persisted now so the setting doesn't move later.
-    pub ra_hardcore: bool,
-    /// Connect login token (plan revision — a web API key não serve mais a
-    /// lógica das conquistas: o campo `MemAddr` da rota velha chega
-    /// hashado). Nasce do `r=login2` com usuário+senha na tela de
-    /// configurações; a senha em si nunca é gravada. `None` = conta ainda
-    /// não conectada — a estante não identifica nada até conectar.
-    pub ra_connect: Option<String>,
     pub keymap: KeyMap,
     /// Gamepad-button layout (`[gamepad]`): which SDL gamepad button drives
     /// each SNES button. Rebindable in the settings screen alongside the
@@ -296,14 +279,6 @@ struct Raw {
     screen_look: Option<String>,
     screen_lines: Option<String>,
     #[serde(default)]
-    ra_user: Option<String>,
-    #[serde(default)]
-    ra_token: Option<String>,
-    #[serde(default)]
-    ra_hardcore: Option<bool>,
-    #[serde(default)]
-    ra_connect: Option<String>,
-    #[serde(default)]
     keyboard: BTreeMap<String, String>,
     #[serde(default)]
     gamepad: BTreeMap<String, String>,
@@ -352,10 +327,6 @@ impl Config {
             tv_picture: [50; 4],
             screen_look: ScreenLook::Rf,
             screen_lines: ScreenLines::Auto,
-            ra_user: String::new(),
-            ra_token: String::new(),
-            ra_hardcore: true,
-            ra_connect: None,
             keymap: KeyMap::defaults(),
             padmap: PadMap::defaults(),
             padmap2: PadMap::defaults(),
@@ -389,7 +360,7 @@ impl Config {
                     );
                     std::fs::rename(&path, &bad)
                         .with_context(|| format!("renomeando {}", path.display()))?;
-                    // O `.bad` leva o token do RA: um cfg editado à mão costuma
+                    // O `.bad` segue 0600 como o cfg: um cfg editado à mão costuma
                     // voltar 0644 do editor, e o rename preserva o modo.
                     #[cfg(unix)]
                     {
@@ -494,20 +465,6 @@ impl Config {
                 ),
             }
         }
-        if let Some(u) = raw.ra_user {
-            self.ra_user = u;
-        }
-        if let Some(t) = raw.ra_token {
-            self.ra_token = t;
-        }
-        if let Some(h) = raw.ra_hardcore {
-            self.ra_hardcore = h;
-        }
-        // Connect token só chega pelo login da tela de configurações — mas
-        // respeita um que tenha sido colado à mão no arquivo.
-        if let Some(c) = raw.ra_connect {
-            self.ra_connect = (!c.is_empty()).then_some(c);
-        }
         for (action, key) in &raw.keyboard {
             let Ok(b) = action.parse::<PadButton>() else {
                 // Not a gameplay button — either a typo, or (most likely for
@@ -523,7 +480,7 @@ impl Config {
                 continue;
             }
             // Uma tecla inválida perde só ela — não o arquivo inteiro (que
-            // levaria junto o login do RA e os mapas dos controles).
+            // levaria junto os outros ajustes e os mapas dos controles).
             if let Err(e) = self.keymap.bind_pad(key, b) {
                 log::warn!("[keyboard] {action}: {e} — ignorado");
             }
@@ -571,9 +528,6 @@ impl Config {
              # tv_picture: TV menu [brightness, contrast, color, sharpness], 0-100, 50 = neutral.\n\
              # screen_look: the picture style — rf (default), composite, svideo, pvm, trinitron, lcd or mono.\n\
              # screen_lines: scanlines/mask over any look — auto (the look's own), off, light, pvm, grille or grid.\n\
-             # RetroAchievements: ra_user/ra_token from retroachievements.org\n\
-             # (Settings -> Web API); empty = the whole feature stays off.\n\
-             # ra_hardcore: no cheats/savestates while earning achievements.\n\
              # [keyboard]: action = \"SDL key name\" (e.g. \"Left Shift\", \"F2\", \"]\").\n\
              # [gamepad]: action = \"SDL gamepad button name\" (e.g. \"south\",\n\
              # \"dpup\", \"leftshoulder\") — which pad button drives each action.\n\
@@ -599,13 +553,6 @@ impl Config {
             "screen_lines = {:?}\n\n",
             self.screen_lines.as_str()
         ));
-        s.push_str("# RetroAchievements\n");
-        s.push_str(&format!("ra_user = {:?}\n", self.ra_user));
-        s.push_str(&format!("ra_token = {:?}\n", self.ra_token));
-        s.push_str(&format!("ra_hardcore = {}\n\n", self.ra_hardcore));
-        if let Some(connect) = &self.ra_connect {
-            s.push_str(&format!("ra_connect = {connect:?}\n\n"));
-        }
         s.push_str("[keyboard]\n");
         for (action, key) in self.keymap.describe() {
             s.push_str(&format!("{action} = {key:?}\n"));
@@ -636,12 +583,11 @@ impl Config {
     }
 }
 
-/// Grava o config com permissão 0600 no Unix — ele carrega os tokens do
-/// RetroAchievements — e de forma atômica (tmp + rename): um travamento no
-/// meio não deixa o cfg pela metade.
-/// O cfg guarda o token do RA: legível por outros usuários (0644 de um
-/// editor de texto, ou de uma migração por rename, que preserva o modo),
-/// volta para 0600 já na leitura — não só na próxima gravação.
+/// Grava o config com permissão 0600 no Unix e de forma atômica (tmp +
+/// rename): um travamento no meio não deixa o cfg pela metade. Um cfg
+/// legível por outros usuários (0644 de um editor de texto, ou de uma
+/// migração por rename, que preserva o modo) volta para 0600 já na
+/// leitura — não só na próxima gravação.
 fn tighten_permissions(path: &std::path::Path) {
     #[cfg(unix)]
     {
@@ -658,7 +604,7 @@ fn tighten_permissions(path: &std::path::Path) {
 
 /// O TOML do cfg, com um erro que diz só ONDE quebrou (linha/coluna e a
 /// mensagem do parser) — o `Display` do `toml` cita o trecho do arquivo, e
-/// a linha quebrada pode ser a do `ra_token`, que iria parar no log.
+/// o trecho citado iria parar no log.
 fn parse_raw(text: &str, path: &std::path::Path) -> Result<Raw> {
     toml::from_str::<Raw>(text).map_err(|e| {
         let (line, col) = e
@@ -709,10 +655,6 @@ mod tests {
             tv_picture: [50; 4],
             screen_look: ScreenLook::Rf,
             screen_lines: ScreenLines::Auto,
-            ra_user: String::new(),
-            ra_token: String::new(),
-            ra_hardcore: true,
-            ra_connect: None,
             keymap: KeyMap::defaults(),
             padmap: PadMap::defaults(),
             padmap2: PadMap::defaults(),
@@ -925,22 +867,6 @@ mod tests {
     }
 
     #[test]
-    fn ra_fields_round_trip_and_default_off() {
-        let mut cfg = defaults();
-        assert!(cfg.ra_user.is_empty() && cfg.ra_token.is_empty());
-        assert!(cfg.ra_hardcore);
-        cfg.ra_user = "player1".into();
-        cfg.ra_token = "abc123".into();
-        cfg.ra_hardcore = false;
-        let raw: Raw = toml::from_str(&cfg.to_toml()).unwrap();
-        let mut round = defaults();
-        round.apply(raw).unwrap();
-        assert_eq!(round.ra_user, "player1");
-        assert_eq!(round.ra_token, "abc123");
-        assert!(!round.ra_hardcore);
-    }
-
-    #[test]
     fn to_toml_round_trips() {
         let mut cfg = defaults();
         cfg.fullscreen = true;
@@ -984,17 +910,20 @@ mod tests {
 
     #[test]
     fn toml_errors_do_not_quote_the_file() {
-        let text = "ra_user = \"x\"\nra_token = \"segredo123\" lixo\n";
+        let text = "lang = \"pt\"\nscreen_look = \"segredo123\" lixo\n";
         let e = parse_raw(text, std::path::Path::new("sixteen.cfg"))
             .err()
             .expect("tinha de falhar");
         let msg = format!("{e:#}");
         assert!(!msg.contains("segredo123"), "{msg}");
         assert!(msg.contains("linha 2"), "{msg}");
-        // Token sem aspas, só números: erro de tipo — o valor não aparece.
-        let e = parse_raw("ra_token = 98765432\n", std::path::Path::new("sixteen.cfg"))
-            .err()
-            .expect("tipo errado");
+        // Texto sem aspas, só números: erro de tipo — o valor não aparece.
+        let e = parse_raw(
+            "screen_look = 98765432\n",
+            std::path::Path::new("sixteen.cfg"),
+        )
+        .err()
+        .expect("tipo errado");
         assert!(!format!("{e:#}").contains("98765432"), "{e:#}");
     }
 

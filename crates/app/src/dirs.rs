@@ -96,16 +96,13 @@ pub fn assets_dir() -> PathBuf {
     app_root().join("assets")
 }
 
-pub fn saves_dir() -> PathBuf {
-    app_root().join("saves")
+/// Cache descartável (miniaturas da estante): apagar só custa refazer.
+pub fn cache_dir() -> PathBuf {
+    app_root().join("cache")
 }
 
-/// Tudo do RetroAchievements (cache por jogo, ids ganhos, sessões de
-/// progresso, envios pendentes, badges) — plan revision: "dados do
-/// retroachievements da pasta save devem ficar em uma pasta
-/// 'retroachievements' na raiz - pasta save apenas são os saves dos jogos".
-pub fn retroachievements_dir() -> PathBuf {
-    app_root().join("retroachievements")
+pub fn saves_dir() -> PathBuf {
+    app_root().join("saves")
 }
 
 pub fn notes_dir() -> PathBuf {

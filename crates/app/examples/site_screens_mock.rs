@@ -1,10 +1,10 @@
 //! MOCK — screens for the Retro SixteeN site, 100% synthetic: a fake
 //! homebrew game ("Mundo do Tomate") rendered inside the real cabinet, via
-//! the same headless path as `ra_osd_mock`. Every pixel of game art is drawn
+//! the headless capture path. Every pixel of game art is drawn
 //! here from scratch — no ROM imagery anywhere on the site.
 //!
 //! Run: `cargo run -p sixteen-app --example site_screens_mock` — writes
-//! BMPs to /tmp/site-mocks/ (hero, inicial, ra, cart-NN frames). Convert to
+//! BMPs to /tmp/site-mocks/ (hero, inicial, cart-NN frames). Convert to
 //! site/assets/ with `sips -s format png` and assemble the GIF with ffmpeg.
 
 #![allow(clippy::too_many_arguments)]
@@ -31,19 +31,6 @@ fn main() -> anyhow::Result<()> {
         .create_cabinet("SixteeN", 1280, 800, false)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
     cab.set_nameplate("SixteeN v1.0.0-beta\nsnes9x 1.63");
-
-    // A logo oficial do RA (o favicon embutido no app) para o badge, e a
-    // conta "ativa" — como no app real, o badge acompanha todas as telas.
-    if let Ok(icon) = image::load_from_memory(sixteen_app::RA_ICON_PNG) {
-        let icon = icon.to_rgba8();
-        cab.set_image(
-            sixteen_platform::RA_LOGO_IMG,
-            icon.width(),
-            icon.height(),
-            icon.as_raw(),
-        );
-    }
-    cab.set_ra_status(Some(sixteen_platform::RaStatus { hardcore: true }));
 
     let logo = logo_image();
     let label = label_image();
@@ -102,54 +89,13 @@ fn main() -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
     println!("wrote hero.bmp");
 
-    // --- O badge fixo do RA (fila de OSD vazia): hardcore e softcore. ---
-    cab.set_ra_status(Some(sixteen_platform::RaStatus { hardcore: true }));
-    cab.capture_bmp(&frame, 4.0 / 3.0, &out.join("ra-badge-hardcore.bmp"))
-        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    cab.set_ra_status(Some(sixteen_platform::RaStatus { hardcore: false }));
-    cab.capture_bmp(&frame, 4.0 / 3.0, &out.join("ra-badge-softcore.bmp"))
-        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    cab.set_ra_status(None);
-    println!("wrote ra-badge shots");
-
-    // --- Conquistas: notificação no queixo da TV, badge sintético. ---
-    let badge = badge_image();
-    cab.set_image(sixteen_platform::DEMO_BADGE_IMG, 64, 64, &badge);
-    cab.push_osd(
-        &[
-            "CONQUISTA DESBLOQUEADA",
-            "Primeiro Tomate Colhido",
-            "+10 pontos",
-        ],
-        Some(sixteen_platform::DEMO_BADGE_IMG),
-        Duration::from_secs(6),
-    );
-    cab.capture_bmp(&frame, 4.0 / 3.0, &out.join("ra.bmp"))
-        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    println!("wrote ra.bmp");
-
     // --- Estante: a grade no tubo (faixa de recentes + capas sintéticas)
-    //     e o painel lateral com as conquistas do RA e a medalha de prêmio
-    //     (a prata vazada do "beaten-softcore", como na conta real). ---
+    //     e o painel lateral. ---
     {
-        use sixteen_app::ra::{medal_image_id, medal_rgba, Medal};
         let mut cab = plat
             .create_cabinet("SixteeN", 1280, 800, false)
             .map_err(|e| anyhow::anyhow!(e.to_string()))?;
         cab.set_nameplate("SixteeN v1.0.0-beta\nsnes9x 1.63");
-        if let Ok(icon) = image::load_from_memory(sixteen_app::RA_ICON_PNG) {
-            let icon = icon.to_rgba8();
-            cab.set_image(
-                sixteen_platform::RA_LOGO_IMG,
-                icon.width(),
-                icon.height(),
-                icon.as_raw(),
-            );
-        }
-        let medal = Medal::SilverOutline;
-        let medal_id = medal_image_id(medal);
-        let (mw, mh, rgba) = medal_rgba(medal);
-        cab.set_image(medal_id, mw, mh, &rgba);
         let logo_id: u64 = (1 << 62) | 0xA11CE;
         let cart_id: u64 = (1 << 62) | 0xCA27;
         cab.set_image(logo_id, LOGO_W, LOGO_H, &logo);
@@ -203,19 +149,14 @@ fn main() -> anyhow::Result<()> {
             backcover_img: None,
             release: Some("1993".to_string()),
             section: sixteen_platform::PanelSection::Informacoes,
-            achievements_reason: None,
             manual_first_page: None,
-            info: vec![
-                ("editora".to_string(), "Horta Games".to_string()),
-                ("conquistas".to_string(), "20 de 21 (95%)".to_string()),
-            ],
+            info: vec![("editora".to_string(), "Horta Games".to_string())],
             scroll: 0,
             favorite: Some(true),
-            achievements: true,
-            award_img: Some(medal_id),
 
             igdb: None,
             hltb,
+            create_sixt: None,
         });
 
         let m = 28i32; // margem do shelf
@@ -678,34 +619,6 @@ fn label_image() -> Vec<u8> {
     let s = 2;
     let x = (w as i32 - 14 * 6 * s) / 2;
     draw_text_rgba(&mut px, w, h, x, h as i32 - 34, s, "HOMEBREW 8-BIT", red);
-    px
-}
-
-/// Badge 64×64 "desbloqueado": tomate em medalha — sintético de ponta a
-/// ponta, no lugar do badge real do RetroAchievements.
-fn badge_image() -> Vec<u8> {
-    const S: u32 = 64;
-    let mut px = vec![0u8; (S * S * 4) as usize];
-    let gold = (230u8, 180u8, 60u8, 255u8);
-    let navy = (35u8, 30u8, 60u8, 255u8);
-    let red = (215u8, 45u8, 45u8, 255u8);
-    let green = (70u8, 150u8, 60u8, 255u8);
-    for y in 0..S as i32 {
-        for x in 0..S as i32 {
-            let (dx, dy) = (x - S as i32 / 2, y - S as i32 / 2);
-            let d = (dx * dx + dy * dy) as f32;
-            if d <= 31.0 * 31.0 {
-                let c = if d >= 27.0 * 27.0 { gold } else { navy };
-                put_rgba(&mut px, S, S, x, y, c);
-            }
-        }
-    }
-    disc_rgba(&mut px, S, S, 32, 36, 17, red);
-    for dx in -10..10 {
-        put_rgba(&mut px, S, S, 32 + dx, 17, green);
-        put_rgba(&mut px, S, S, 32 + dx, 18, green);
-    }
-    disc_rgba(&mut px, S, S, 26, 32, 4, (245u8, 140u8, 140u8, 255u8));
     px
 }
 

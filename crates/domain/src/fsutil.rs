@@ -15,7 +15,7 @@ pub fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 /// Como [`write_atomic`], com o arquivo final em 0600 no Unix — para o que
-/// guarda credenciais (o cfg com os tokens do RetroAchievements).
+/// não deve ficar legível por outros usuários (o cfg).
 pub fn write_atomic_private(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     write_inner(path, contents.as_ref(), true)
 }
