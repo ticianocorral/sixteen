@@ -59,7 +59,6 @@ members = [
     "crates/emulation",
     "crates/platform",
     "crates/domain",
-    "crates/ra",
     "crates/ntsc",
     "crates/app",
 ]
@@ -88,7 +87,6 @@ Os crates do projeto, do mais "conceitual" ao mais "prático":
 | `emulation` | Fala com os cores libretro (snes9x etc.) carregados em tempo de execução | pequeno |
 | `platform` | Janela, teclado, mouse, áudio, e o desenho do console/TV | médio |
 | `ntsc` | O filtro que faz a imagem parecer uma TV de tubo dos anos 90 | minúsculo |
-| `ra` | RetroAchievements: troféus nos jogos | minúsculo |
 | `app` | Cola tudo e define os programas executáveis (`sixteen`, `selector`...) | grande |
 
 Repare na ideia: cada crate tem **uma responsabilidade**. O `domain` nem sabe
@@ -800,8 +798,8 @@ Pontos novos:
 O teste `strips_copier_header` é uma aulinha de história do SNES: cartuchos
 copiados nos anos 90 vinham com um **header de 512 bytes** de lixo no começo.
 O teste garante que a ROM com header e sem header produzem o **mesmo hash** —
-é isso que faz a sua ROM funcionar na estante e bater com o banco de
-No-Intro/RetroAchievements.
+é isso que faz a sua ROM funcionar na estante e bater com o banco
+No-Intro.
 
 Rodar: `cargo test` (tudo) ou `cargo test -p sixteen-domain strips` (um
 teste específico).

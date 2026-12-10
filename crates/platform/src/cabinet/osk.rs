@@ -2,8 +2,8 @@
 //! consegue preencher — grade de caracteres, d-pad move, A digita, X apaga,
 //! Y alterna maiúscula/símbolos, LB/RB movem o cursor de texto, Start
 //! confirma, B cancela. Funciona em qualquer lugar que já use
-//! `Platform::poll_text_entry` (filtro da estante, campos das conquistas,
-//! legenda de print, caderno): o teclado de verdade e o teclado do Steam
+//! `Platform::poll_text_entry` (filtro da estante, legenda de print,
+//! caderno): o teclado de verdade e o teclado do Steam
 //! (Steam+X no Deck) continuam digitando como antes — `update` trata os dois
 //! lados no mesmo passo.
 //!

@@ -181,6 +181,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86e055fa6e3e40ad6187ba25b6855eeb635d5271f8e0f0e1e9a5826b8d75bea0"
 dependencies = [
  "find-msvc-tools",
+ "jobserver",
+ "libc",
  "shlex",
 ]
 
@@ -797,6 +799,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
 dependencies = [
  "jiff-tzdb",
+]
+
+[[package]]
+name = "jobserver"
+version = "0.1.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
 ]
 
 [[package]]
@@ -1450,7 +1462,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "sixteen-app"
-version = "1.9.0"
+version = "2.0.0-beta"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -1459,7 +1471,6 @@ dependencies = [
  "image",
  "log",
  "lopdf",
- "md-5",
  "pdfium-render",
  "serde",
  "serde_json",
@@ -1468,7 +1479,6 @@ dependencies = [
  "sixteen-emulation",
  "sixteen-ntsc",
  "sixteen-platform",
- "sixteen-ra",
  "toml 0.8.23",
  "ureq",
  "winres",
@@ -1477,22 +1487,22 @@ dependencies = [
 
 [[package]]
 name = "sixteen-domain"
-version = "1.9.0"
+version = "2.0.0-beta"
 dependencies = [
  "crc32fast",
  "log",
- "md-5",
  "roxmltree",
  "serde",
  "serde_json",
  "sha1",
  "thiserror",
  "zip",
+ "zstd",
 ]
 
 [[package]]
 name = "sixteen-emulation"
-version = "1.9.0"
+version = "2.0.0-beta"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -1502,27 +1512,19 @@ dependencies = [
 
 [[package]]
 name = "sixteen-ntsc"
-version = "1.9.0"
+version = "2.0.0-beta"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "sixteen-platform"
-version = "1.9.0"
+version = "2.0.0-beta"
 dependencies = [
  "log",
  "noto-sans-mono-bitmap",
  "sdl3",
  "thiserror",
-]
-
-[[package]]
-name = "sixteen-ra"
-version = "1.9.0"
-dependencies = [
- "cc",
- "log",
 ]
 
 [[package]]
@@ -2224,6 +2226,34 @@ dependencies = [
  "crc32fast",
  "log",
  "simd-adler32",
+]
+
+[[package]]
+name = "zstd"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
+dependencies = [
+ "cc",
+ "pkg-config",
 ]
 
 [[package]]

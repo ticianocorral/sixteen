@@ -31,7 +31,6 @@ fn main() -> anyhow::Result<()> {
         shot: Some(PathBuf::from("/tmp/shelf_visit1.bmp")),
         fade_in: None,
         preset_filter: None,
-        ra: None,
         theme: Default::default(),
         night_pick: false,
     };
@@ -43,7 +42,6 @@ fn main() -> anyhow::Result<()> {
         shot: Some(PathBuf::from("/tmp/shelf_visit2.bmp")),
         fade_in: None,
         preset_filter: None,
-        ra: None,
         theme: Default::default(),
         night_pick: false,
     };

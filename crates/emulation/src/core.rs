@@ -506,7 +506,7 @@ impl Core {
     }
 
     /// Run `f` against the live contents of a core memory region — no copy
-    /// (the RetroAchievements runtime reads this every frame). `false` when
+    /// (probes and VRAM checks read it in place). `false` when
     /// the region isn't available.
     pub fn with_memory(&mut self, id: c_uint, f: impl FnOnce(&[u8])) -> bool {
         let Some((ptr, size)) = self.memory_region(id) else {

@@ -1,172 +1,15 @@
-//! O queixo da TV: badge do RetroAchievements, OSD de notificações e a
-//! placa de versão com as setas de update.
+//! O queixo da TV: OSD de notificações e a placa de versão com as setas
+//! de update.
 
 use super::*;
 
-/// The badge's two rows and their colors — pure so the tests can pin the
-/// contract: the "RA enabled" row always in the OSD green, the mode in amber
-/// when hardcore and in the nameplate grey when softcore.
-pub(super) fn ra_badge_rows(hardcore: bool) -> [(&'static str, (u8, u8, u8)); 2] {
-    [
-        (tr!("RA ENABLED", "RA ATIVADO"), OSD_GREEN),
-        (
-            if hardcore { "HARDCORE" } else { "SOFTCORE" },
-            if hardcore {
-                (240, 180, 60)
-            } else {
-                (235, 235, 225)
-            },
-        ),
-    ]
-}
-
-/// The persistent RetroAchievements badge — the same chin corner as the
-/// unlock block, shown whenever that block isn't on screen: the RA logo
-/// (the registered favicon; falls back to the pixel gamepad tile) left of
-/// two rows, "RA ATIVADO" in the OSD green and the mode below (amber for
-/// hardcore, the nameplate grey for softcore). Same 2px dark shadow as
-/// everything else on the glass.
-pub(super) fn draw_chin_ra(
-    canvas: &mut WindowCanvas,
-    font: &mut Texture,
-    images: &HashMap<u64, ImgTex>,
-    screen: Rect,
-    _canvas_w: i32,
-    nameplate: &str,
-    hardcore: bool,
-) {
-    const MARGIN: i32 = 24;
-    const TILE: i32 = 32;
-    const TILE_BG: (u8, u8, u8) = (18, 22, 52);
-    const TILE_EDGE: (u8, u8, u8) = (240, 180, 60);
-    const GOLD: (u8, u8, u8) = (240, 190, 70);
-    // A moldura superior, canto DIREITO — a mesma posição do par
-    // fechar/minimizar, espelhada (plan revision: "os dados de RA no mesmo
-    // posicionamento do botão de fechar, só que do lado direito").
-    let strip_h = screen.y();
-    if strip_h < 32 {
-        return;
-    }
-    const TILE_Y: i32 = 14;
-    let cell = GLYPH_W as i32;
-    /// A copy no respiro do emblema: 10px entre a cauda da tinta e o tile
-    /// (plan revision: "afastar um pouco a logo das copys") — a sombra 2px
-    /// da copy conta 8px de ar visível.
-    const COPY_GAP: i32 = 10;
-    let rows = ra_badge_rows(hardcore);
-    let nameplate_w = nameplate
-        .lines()
-        .map(|l| l.chars().count() as i32 * cell)
-        .max()
-        .unwrap_or(0);
-    // A simetria REAL considerando o painel lateral (plan revision): o X
-    // mora a 14px do canto esquerdo do CANVAS — o começo de tudo. O
-    // espelho do lado direito é contra o fim do território da TV: a borda
-    // da moldura lateral direita, que fica a `screen.left()` (o BEZEL_SIDE,
-    // simétrico) do fim do vidro. O bloco do RA encosta a 14px dali —
-    // mesma margem, outro canto, e nunca no painel.
-    let right = screen.right() + screen.left() - 14;
-    let tile_x = right - TILE;
-    let tile_y = TILE_Y;
-    let left_limit = screen.left() + nameplate_w + MARGIN * 2 + TILE + COPY_GAP;
-    let max_cols = ((right - left_limit).max(cell) / cell) as usize;
-    let shown: Vec<(String, (u8, u8, u8))> = rows
-        .iter()
-        .map(|(l, c)| (truncate_to_cols(l, max_cols), *c))
-        .collect();
-    // A copy como colar do emblema: as duas linhas com passo 14 — a tinta
-    // das maiúsculas (cap +4..+14 na célula de 20px, que estas linhas não
-    // têm descendente) fica 4px de vão de tinta entre as linhas e o bloco
-    // inteiro centrado NO EIXO do emblema (datum 30 do par
-    // fechar/minimizar). Antes: passo 17, vão de tinta 7px, tinta colada.
-    // Tinta: "RA ATIVADO" 18..28, modo 32..42 — copy inset 4px dos tetos
-    // do tile (14..46), a logo mais alta que a copy, sem colisão.
-    const LINE_PITCH: i32 = 14;
-    let mut y = tile_y;
-
-    // The mark: the official RA favicon (registered by the app) when it's
-    // there; the pixel gamepad tile is the fallback so the badge never
-    // depends on the image having been registered.
-    if images.contains_key(&RA_LOGO_IMG) {
-        draw_image_absolute(
-            canvas,
-            images,
-            RA_LOGO_IMG,
-            tile_x,
-            tile_y,
-            TILE as u32,
-            TILE as u32,
-        );
-    } else {
-        canvas.set_draw_color(Color::RGB(TILE_EDGE.0, TILE_EDGE.1, TILE_EDGE.2));
-        let _ = canvas.fill_rect(Rect::new(tile_x, tile_y, TILE as u32, TILE as u32));
-        canvas.set_draw_color(Color::RGB(TILE_BG.0, TILE_BG.1, TILE_BG.2));
-        let _ = canvas.fill_rect(Rect::new(
-            tile_x + 2,
-            tile_y + 2,
-            (TILE - 4) as u32,
-            (TILE - 4) as u32,
-        ));
-        const PAD: [&str; 7] = [
-            "..............",
-            "##############",
-            "#..#......o.o#",
-            "#.###........#",
-            "#..#.........#",
-            "##############",
-            "..............",
-        ];
-        let s = 2;
-        let px = tile_x + (TILE - 14 * s) / 2;
-        let py = tile_y + (TILE - 7 * s) / 2;
-        canvas.set_draw_color(Color::RGB(GOLD.0, GOLD.1, GOLD.2));
-        for (gy, line) in PAD.iter().enumerate() {
-            for (gx, ch) in line.chars().enumerate() {
-                if ch == '.' {
-                    continue;
-                }
-                let _ = canvas.fill_rect(Rect::new(
-                    px + gx as i32 * s,
-                    py + gy as i32 * s,
-                    s as u32,
-                    s as u32,
-                ));
-            }
-        }
-    }
-    for (line, color) in &shown {
-        let x = tile_x - COPY_GAP - line.chars().count() as i32 * cell;
-        draw_text_absolute(
-            canvas,
-            font,
-            x + 2,
-            y + 2,
-            TextStyle::new(1, (12, 14, 12)),
-            line,
-            usize::MAX,
-        );
-        draw_text_absolute(
-            canvas,
-            font,
-            x,
-            y,
-            TextStyle::new(1, *color),
-            line,
-            usize::MAX,
-        );
-        y += LINE_PITCH;
-    }
-}
-
-/// The achievements notification (plan fase 4): a right-aligned block in
-/// the top strip. Same grammar as the persistent RA badge: the header in
-/// the OSD green ("CONQUISTA DESBLOQUEADA"), then the remaining lines
+/// The chin notification: a right-aligned block in the top strip. The
+/// header in the OSD green, then the remaining lines
 /// merged into ONE tight row — the name (first) in the near-white LIGHT,
-/// the trailing metas (pontos, modo) in the nameplate's own grey, joined
+/// the trailing metas in the nameplate's own grey, joined
 /// by dim "·" separators — so everything the block carries fits the strip.
-/// Both rows use the badge's 14px pitch, ink centred on the strip datum
-/// (button pair axis, y=30), next to the 40px disc with the badge's own
-/// 10px copy gap. All flat on
+/// Both rows use a 14px pitch, ink centred on the strip datum
+/// (button pair axis, y=30), next to the 40px disc with a 10px copy gap. All flat on
 /// the glass with the same 2px dark shadow as the CH 3 banner. Lines
 /// longer than the space between the nameplate and the disc truncate with
 /// "..." in the name so the two blocks never touch. `badge` is the image
@@ -184,17 +27,17 @@ pub(super) fn draw_chin_osd(
 ) {
     const DISC: u32 = 40;
     const MARGIN: i32 = 24;
-    /// Mesmo ritmo do badge do RA: primeira linha desenhada no teto do
+    /// Primeira linha desenhada no teto do
     /// emblema (tinta 18..28) e passo 14 — vão de tinta 4px entre as
     /// linhas, bloco centrado no eixo 30 junto ao disco.
     const FIRST_Y: i32 = 14;
     const PITCH: i32 = 14;
-    /// A copy no respiro do emblema (plan revision: mêmes 10px de folga do
-    /// badge fixo entre a cauda da tinta e o disco).
+    /// A copy no respiro do emblema: 10px de folga entre a cauda da tinta
+    /// e o disco.
     const COPY_GAP: i32 = 10;
     const LIGHT: (u8, u8, u8) = (235, 235, 225);
     const SHADOW: (u8, u8, u8) = (12, 14, 12);
-    // A moldura superior, como o badge do RA — o queixo é dos controles.
+    // A moldura superior — o queixo é dos controles.
     let chin_h = screen.y();
     if chin_h < 24 || lines.is_empty() {
         return;
@@ -202,15 +45,15 @@ pub(super) fn draw_chin_osd(
     let cell = GLYPH_W as i32;
     let has_badge = badge.is_some_and(|id| images.contains_key(&id));
     // The nameplate's widest line sets this block's left limit, so a long
-    // achievement name truncates instead of colliding with it.
+    // name truncates instead of colliding with it.
     let nameplate_w = nameplate
         .lines()
         .map(|l| l.chars().count() as i32 * cell)
         .max()
         .unwrap_or(0);
-    // A mesma âncora de canto do badge do RA (a moldura lateral direita,
-    // 14px no espelho): o disco ocupa a coluna do emblema e a copy troca de
-    // estado sem saltar de lugar na tela.
+    // Âncora de canto na moldura lateral direita (14px no espelho): o
+    // disco ocupa a coluna do emblema e a copy troca de estado sem saltar
+    // de lugar na tela.
     let right = screen.right() + screen.left() - 14;
     let disc_x = right - DISC as i32;
     let disc_y = 30 - DISC as i32 / 2;

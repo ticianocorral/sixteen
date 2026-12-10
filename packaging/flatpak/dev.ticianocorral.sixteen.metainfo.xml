@@ -14,7 +14,7 @@
       uma estante de games com capas.
     </p>
     <p>
-      Inclui save states, notas do jogo, RetroAchievements, filtro NTSC e
+      Inclui save states, notas do jogo, filtro NTSC e
       atualização pelo próprio app. O núcleo snes9x (libretro) não vem
       embutido — o app baixa na primeira execução, como o core de qualquer
       front-end libretro.

@@ -21,13 +21,12 @@ de cartuchos. Se você já usou um SNES de verdade, vai se sentir em casa.
 8. [Salvando seu progresso](#8-salvando-seu-progresso)
 9. [Anotações: o livro de pausa](#9-anotações-o-livro-de-pausa)
 10. [Cheats (códigos de trapaça)](#10-cheats-códigos-de-trapaça)
-11. [Conquistas (RetroAchievements)](#11-conquistas-retroachievements)
-12. [Configurações](#12-configurações)
-13. [Atualizações](#13-atualizações)
-14. [Curiosidade: o modo Dev](#14-curiosidade-o-modo-dev)
-15. [Onde ficam seus arquivos](#15-onde-ficam-seus-arquivos)
-16. [Problemas e soluções](#16-problemas-e-soluções)
-17. [Jogar só com o controle](#17-jogar-só-com-o-controle)
+11. [Configurações](#11-configurações)
+12. [Atualizações](#12-atualizações)
+13. [Curiosidade: o modo Dev](#13-curiosidade-o-modo-dev)
+14. [Onde ficam seus arquivos](#14-onde-ficam-seus-arquivos)
+15. [Problemas e soluções](#15-problemas-e-soluções)
+16. [Jogar só com o controle](#16-jogar-só-com-o-controle)
 
 ---
 
@@ -69,7 +68,7 @@ para abrir e desenhar a tela.
 
 > **O app se atualiza sozinho** — a partir da versão baixada, as próximas
 > atualizações aparecem dentro do próprio app (veja a
-> [seção 13](#13-atualizações)).
+> [seção 12](#12-atualizações)).
 
 ---
 
@@ -97,7 +96,7 @@ clicar em **"continuar"**.
 
 > Sem internet? Dá para fazer depois: o download do núcleo também fica no
 > menu **Configurações → sistema**, e o arquivo do núcleo pode ser
-> colocado à mão na pasta `core/` (veja [seção 16](#16-problemas-e-soluções)).
+> colocado à mão na pasta `core/` (veja [seção 15](#15-problemas-e-soluções)).
 
 ---
 
@@ -175,7 +174,7 @@ verde **CH 3**) e o painel sem cartucho. Nela você encontra:
   curva do tubo (ligada ou desligada).
 - O **nome do console** no queixo da TV, com a versão do app e do núcleo.
   **Setas verdes** acendem ao lado quando existe atualização do app ou do
-  núcleo — clique nelas para atualizar (veja a [seção 13](#13-atualizações)).
+  núcleo — clique nelas para atualizar (veja a [seção 12](#12-atualizações)).
 - O **X** no canto fecha o app; o **–** minimiza.
 
 > Com um controle conectado: aperte **A** para abrir a estante. O botão
@@ -215,8 +214,7 @@ Ao selecionar um jogo, o painel da direita mostra as informações dele em
 **abas**:
 
 - **informações** — ano de lançamento, editora, desenvolvedor, gênero,
-  tamanho do cartucho ("32 megas"), tempo total que você jogou, e o andar
-  das conquistas (se você usa o RetroAchievements).
+  tamanho do cartucho ("32 megas") e o tempo total que você jogou.
 - **capa traseira** e **cartucho** — clique na imagem para ver em tela
   cheia.
 - **manual** — se você colocou um PDF do manual em `assets/manual/`, dá
@@ -260,7 +258,7 @@ apagar ou trocar uma, use o livro de pausa (seção 9).
 
 > **Estante vazia?** Se aparecer "nenhuma rom encontrada", é porque a
 > pasta `roms/` está vazia (ou o app está apontando para outra pasta —
-> veja a [seção 15](#15-onde-ficam-seus-arquivos)).
+> veja a [seção 14](#14-onde-ficam-seus-arquivos)).
 
 ---
 
@@ -315,13 +313,12 @@ Dá para conectar até **2 controles** — o teclado é sempre o jogador 1.
 os botões, então o menu abre com um acorde — **segure Select + Start por
 cerca de 1 segundo**. O jogo congela (e não recebe o Select/Start) e aparece
 o **Menu do jogo**: Continuar, Salvar estado, Carregar estado, Print,
-Anotações, Conquistas (com a conta RetroAchievements ativa), Reset,
-Desligar (ou Ligar), Ejetar e Sair do app. Uma dica ("segure Select+Start =
+Anotações, Reset, Desligar (ou Ligar), Ejetar e Sair do app. Uma dica ("segure Select+Start =
 menu") aparece na TV logo que o jogo começa.
 
 Com um menu ou um seletor de slots aberto: **direcional** move o destaque
 (←/→ trocam de coluna na lista de 15 prints), **A** escolhe, **B** cancela e
-**LB/RB** saltam de página nas listas longas (ex.: conquistas). Nenhum
+**LB/RB** saltam de página nas listas longas. Nenhum
 botão do Steam, grip traseiro ou trackpad é necessário.
 
 ### Mau contato: soprar o cartucho
@@ -359,7 +356,7 @@ como o EJETAR de sempre.
 Para não irritar: a falha só acontece até o jogo subir uma vez — depois
 de um boot bom, desligar e religar com POWER nunca falha —, nunca há mais
 de **duas falhas seguidas**, e o seu save não é tocado: durante a falha o
-jogo não conta tempo, não salva e não ganha conquistas.
+jogo não conta tempo e não salva.
 
 ---
 
@@ -384,11 +381,7 @@ No painel, na lista de **"comandos"**:
 - **"Carregar"** abre a mesma lista; slots vazios aparecem apagados.
 
 Cada jogo tem seus próprios 10 slots. Os arquivos ficam na pasta
-`saves/` (veja a [seção 15](#15-onde-ficam-seus-arquivos)).
-
-> ⚠️ **Com o modo hardcore das conquistas ligado**, save states e cheats
-> ficam bloqueados (aparece "MODO HARDCORE — savestates bloqueados"). Veja
-> a [seção 11](#11-conquistas-retroachievements).
+`saves/` (veja a [seção 14](#14-onde-ficam-seus-arquivos)).
 
 ---
 
@@ -457,9 +450,6 @@ Os cheats ligados ficam contados no painel ("2 cheats ativados") e a
 escolha fica guardada: na próxima vez que jogar, os mesmos cheats voltam
 marcados.
 
-No **hardcore** das conquistas não há cheats: o Cheat Genius não aparece e
-o jogo liga direto.
-
 Os cheats vêm de um banco embutido no app (curado a partir do projeto
 libretro) — não precisa baixar nada. Ainda assim, **não existe cheat para
 todo jogo**: se a lista vier vazia, é que não há códigos para aquele
@@ -467,52 +457,10 @@ título — dá para digitar os seus com **Y**.
 
 ---
 
-## 11. Conquistas (RetroAchievements)
-
-O SixteeN se conecta ao [RetroAchievements](https://retroachievements.org)
-— um serviço gratuito que cria **conquistas para jogos retrô** ("termine a
-fase sem perder vida", "achou o segredo X"...), com pontos e medalhas.
-
-### Para ativar
-
-1. Crie uma conta grátis no site retroachievements.org.
-2. No app, abra **Configurações → conquistas**.
-3. Preencha **Usuário** e **Senha** (a mesma senha do site). Clicar fora
-   do campo conecta a conta — aparece **"conta conectada — conquistas
-   liberadas"**.
-4. Opcional: **"Testar login"** confere a conta e mostra seus pontos.
-
-A partir daí, ao jogar um jogo que tem conquistas no serviço:
-
-- Desbloqueou algo? Um aviso desliza no queixo da TV: **"CONQUISTA
-  DESBLOQUEADA"**, com o nome, os pontos e o selo da conquista, e um
-  sininho toca.
-- O badge **"RA ATIVADO"** fica fixo no queixo, junto com o modo
-  (**HARDCORE** ou **SOFTCORE**).
-- O painel da estante mostra o progresso ("conquistas 3 de 42 (7%)") e o
-  comando **"Conquistas"** abre a lista completa do jogo, com as que você
-  já ganhou marcadas.
-
-### Hardcore x Softcore
-
-- **Hardcore (padrão):** o jogo valendo — **sem cheats, sem save states,
-  sem run-ahead** (o recurso que "adianta" quadros). Se tentar, o app
-  bloqueia e avisa. Conquistas em hardcore valem mais "status" no site.
-- **Softcore:** o modo relaxado — pode usar tudo, e as conquistas contam
-  como softcore.
-
-Troque em **Configurações → conquistas → Modo hardcore**.
-
-> Um jogo pode não ter conquistas no serviço, ou ter a versão marcada
-> como incompatível — nesse caso o botão "Conquistas" da estante aparece
-> desativado com o motivo. Nada está quebrado.
-
----
-
-## 12. Configurações
+## 11. Configurações
 
 Abra pelo botão **"Configurações"** (na tela inicial ou na estante). Há
-seis seções na coluna; tudo vale na hora e é salvo ao sair. **Voltar** sai
+cinco seções na coluna; tudo vale na hora e é salvo ao sair. **Voltar** sai
 das configurações de qualquer seção.
 
 ### controles
@@ -581,10 +529,6 @@ das configurações de qualquer seção.
   Os saves, anotações e artes de cada jogo **vão junto** com a renomeação.
   Precisa do `nointro.dat` instalado.
 
-### conquistas
-- Conta do RetroAchievements, teste de login e o seletor de **modo
-  hardcore** (detalhes na [seção 11](#11-conquistas-retroachievements)).
-
 ### sistema
 - **Núcleo: baixar / atualizar** — instala ou atualiza o "cérebro" snes9x.
   Aparece há quanto tempo o atual foi instalado.
@@ -594,7 +538,7 @@ das configurações de qualquer seção.
 
 ---
 
-## 13. Atualizações
+## 12. Atualizações
 
 O app cuida das próprias atualizações — nunca aparece janela nenhuma no
 meio do jogo:
@@ -618,7 +562,7 @@ instalado (ou for apagado), a tela de boas-vindas
 
 ---
 
-## 14. Curiosidade: o modo Dev
+## 13. Curiosidade: o modo Dev
 
 Existe um menu secreto para quem está testando o app. Na **tela
 inicial**, digite o **código Konami** no teclado (ou no direcional do
@@ -635,7 +579,7 @@ O modo vale só até fechar o app; nada fica marcado.
 
 ---
 
-## 15. Onde ficam seus arquivos
+## 14. Onde ficam seus arquivos
 
 Tudo fica junto, numa pasta só — **para fazer backup, é copiar essa
 pasta**:
@@ -655,7 +599,6 @@ Dentro dela:
 | `assets/` | Capas, logos, cartuchos, contracapas e manuais dos jogos |
 | `saves/` | Progresso: memória dos jogos, save states, cheats ligados, tempo jogado |
 | `notes/` | Anotações de texto e os prints de cada jogo |
-| `retroachievements/` | Dados das conquistas (progresso, badges, cache) |
 | `config/` | Preferências do app (`sixteen.cfg`), catálogo de nomes e cache |
 | `update/` | Pacote de atualização baixado (some após aplicar) |
 
@@ -665,16 +608,13 @@ saves, notas, artes e preferências.
 
 ---
 
-## 16. Problemas e soluções
+## 15. Problemas e soluções
 
 | Mensagem / sintoma | O que significa e o que fazer |
 |---|---|
 | **"Para jogar é necessário baixar o núcleo snes9x"** | O "cérebro" dos jogos não está instalado. Clique no botão de baixar (na tela inicial ou em Configurações → sistema). |
 | **"núcleo não encontrado"** ao abrir um jogo | O arquivo do núcleo sumiu de `core/`. Baixe de novo pelo app. |
-| **"nenhuma rom encontrada"** | A pasta `roms/` está vazia. Coloque suas ROMs lá e clique em "atualizar" na estante. Confira se está na pasta certa (veja a seção 15). |
-| **"MODO HARDCORE — savestates/cheats bloqueados"** | Você está jogando valendo conquistas hardcore. Desligue o modo hardcore em Configurações → conquistas se quiser usar esses recursos. |
-| **"Conquistas (versão sem suporte)"** | Esse jogo/versão não tem conquistas aceitas no RetroAchievements. Não há o que fazer — o resto funciona normal. |
-| **"usuário ou token inválidos"** nas configurações | Confira o usuário e a senha no site retroachievements.org (é a mesma conta). |
+| **"nenhuma rom encontrada"** | A pasta `roms/` está vazia. Coloque suas ROMs lá e clique em "atualizar" na estante. Confira se está na pasta certa (veja a seção 14). |
 | **EJETAR não faz nada** | O console está ligado. Desligue com POWER primeiro — é uma proteção de propósito. |
 | **O jogo não aparece com arte/capa** | Os arquivos de arte precisam ter exatamente o mesmo nome da ROM (sem extensão) e estar nas pastas certas de `assets/`. |
 | **A atualização baixou mas o app não mudou** | Feche e abra o app: o pacote pendente em `update/` é aplicado na abertura. |
@@ -688,7 +628,7 @@ padrão; apagar `saves/Nome do Jogo/` apaga o progresso daquele jogo.
 
 ---
 
-## 17. Jogar só com o controle
+## 16. Jogar só com o controle
 
 Tudo fora do jogo funciona só com um controle — mouse e teclado são
 opcionais. O mapa abaixo usa os nomes do controle Xbox (no Steam Deck: **A**
@@ -726,23 +666,22 @@ volta.
 | **LB / RB** | Página acima / abaixo |
 | **LT / RT** | Aba anterior / próxima do painel (informações, capa traseira, cartucho, manual) |
 | **Cima** na fileira de cima | Foca o cabeçalho: sugestão (se ligada), álbum, atualizar, histórico e a caixa de busca (**Esquerda/Direita** escolhem, **A** abre — a busca abre o teclado na tela —, **Baixo** ou **B** voltam aos jogos) |
-| **Direita** na última coluna | Foca o painel lateral: favoritar, conquistas, capa traseira, cartucho, manual, configurações, voltar (**Cima/Baixo** escolhem, **A** abre, **Esquerda** ou **B** voltam aos jogos) |
+| **Direita** na última coluna | Foca o painel lateral: favoritar, capa traseira, cartucho, manual, configurações, voltar (**Cima/Baixo** escolhem, **A** abre, **Esquerda** ou **B** voltam aos jogos) |
 
 No cartão da **sugestão da noite**: **A** joga, **X** (ou **Y**) sorteia
 outra e **B** fecha.
 
 Uma legenda no pé da tela lembra os botões da zona em que você está. Dentro
-da capa ampliada, do manual (**LB/RB** viram a página) e da lista de
-conquistas, **B** fecha.
+da capa ampliada e do manual (**LB/RB** viram a página), **B** fecha.
 
 **Configurações**
 
 | Botão | O que faz |
 |---|---|
-| **LB / RB** (ou **LT / RT**) | Seção anterior / próxima — controles, jogo, imagem e som, estante, conquistas, sistema |
+| **LB / RB** (ou **LT / RT**) | Seção anterior / próxima — controles, jogo, imagem e som, estante, sistema |
 | **Cima / Baixo** | Escolhe a linha |
 | **Esquerda / Direita** | Ajusta a linha (liga/desliga, opções) |
-| **A** | Muda / executa / abre a linha. Nos campos das conquistas (usuário, chave, senha) abre o teclado na tela |
+| **A** | Muda / executa / abre a linha |
 | **B** | Sai das configurações |
 
 Na seção **controles**, ao escolher um botão a mapear: aperte o botão
@@ -768,7 +707,7 @@ esconde a grade.
 | **Start** | Confirma (o mesmo que **OK**) |
 | **B** | Cancela e descarta o texto |
 
-Senhas aparecem como `*`. Letras, números e `@ . _ - : / +` estão na grade;
+Letras, números e `@ . _ - : / +` estão na grade;
 os acentos ficam na camada de símbolos.
 
 ---

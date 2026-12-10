@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SixteeN — owner's manual</title>
-  <meta name="description" content="SixteeN: a whole Super Nintendo console on your screen — CRT TV, cartridge slot, POWER switch and a shelf for your games — around the snes9x emulator. macOS, Windows, Linux and Steam Deck.">
+  <meta name="description" content="SixteeN 2.0 beta: a whole Super Nintendo console on your screen — CRT TV, cartridge slot, POWER switch and a shelf for your games, each one a single .sixt file — around the snes9x emulator. macOS, Windows, Linux and Steam Deck.">
   <meta property="og:title" content="SixteeN">
   <meta property="og:description" content="A whole console on your screen — CRT tube, real cartridge, POWER switch — not just a window with the game.">
   <meta property="og:image" content="assets/hero.jpg">
@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=7">
+  <link rel="stylesheet" href="css/style.css?v=8">
   <script>
     // Idioma antes do primeiro paint: escolha salva > idioma do navegador.
     (function () {
@@ -36,7 +36,7 @@
 
   <header class="cabecalho">
     <p class="cabecalho-ref">SNX-1000 · <span data-l="en">OWNER'S MANUAL</span><span data-l="pt">MANUAL DO PROPRIETÁRIO</span></p>
-    <p class="cabecalho-ref">REV. <span data-release>1.8.1</span></p>
+    <p class="cabecalho-ref">REV. <span data-release>2.0.0-beta</span></p>
     <a class="cabecalho-link" href="https://github.com/ticianocorral/sixteen">github.com/ticianocorral/sixteen</a>
     <div class="idioma" role="group" aria-label="Language / Idioma">
       <button type="button" data-set-lang="en" lang="en">EN</button>
@@ -64,28 +64,32 @@
             <p class="capa-lema" data-l="en">
               A <strong>whole Super Nintendo console on your screen</strong> —
               CRT tube, cartridge slot, POWER switch and a shelf for your
-              games — instead of just a window with the game. Built around
+              games — instead of just a window with the game. In 2.0 every
+              game is a single <strong>.sixt</strong> file, a digital
+              cartridge with its box, manual and art inside. Built around
               <strong>snes9x</strong>, the reference SNES emulator.
             </p>
             <p class="capa-lema" data-l="pt">
               Um <strong>console de Super Nintendo inteiro na sua tela</strong>
               — tubo CRT, slot de cartucho, chave POWER e uma estante para os
-              seus jogos — em vez de só uma janela com o jogo. Construído ao
-              redor do <strong>snes9x</strong>, o emulador de referência.
+              seus jogos — em vez de só uma janela com o jogo. Na 2.0 cada
+              jogo é um único arquivo <strong>.sixt</strong>, um cartucho
+              digital com caixa, manual e artes dentro. Construído ao redor do
+              <strong>snes9x</strong>, o emulador de referência.
             </p>
             <div class="capa-acoes">
-              <a class="botao" href="https://github.com/ticianocorral/sixteen/releases/latest">
-                <span data-l="en">Download the latest release</span><span data-l="pt">Baixar a última release</span>
+              <a class="botao" href="https://github.com/ticianocorral/sixteen/releases">
+                <span data-l="en">Download SixteeN 2.0 beta</span><span data-l="pt">Baixar o SixteeN 2.0 beta</span>
               </a>
               <p class="capa-formatos">
-                <a href="https://github.com/ticianocorral/sixteen/releases/latest">macOS · dmg</a>
-                <a href="https://github.com/ticianocorral/sixteen/releases/latest">Windows · zip</a>
-                <a href="https://github.com/ticianocorral/sixteen/releases/latest">Linux · AppImage / Flatpak</a>
+                <a href="https://github.com/ticianocorral/sixteen/releases">macOS · dmg</a>
+                <a href="https://github.com/ticianocorral/sixteen/releases">Windows · zip</a>
+                <a href="https://github.com/ticianocorral/sixteen/releases">Linux · AppImage / Flatpak</a>
               </p>
             </div>
             <p class="capa-selo">
-              <span class="carimbo" title="latest release">v<span data-release>1.8.1</span></span>
-              <span class="capa-selo-txt"><span data-l="en">free · offline · gamepad-first</span><span data-l="pt">grátis · offline · feito para o controle</span><br>macOS / Windows / Linux / Steam Deck</span>
+              <span class="carimbo" title="latest release">v<span data-release>2.0.0-beta</span></span>
+              <span class="capa-selo-txt"><span data-l="en">free · offline · gamepad-first · one file per game</span><span data-l="pt">grátis · offline · feito para o controle · um arquivo por jogo</span><br>macOS / Windows / Linux / Steam Deck</span>
             </p>
           </div>
           <figure class="figura capa-figura">
@@ -107,10 +111,11 @@
           <li><a href="#tv"><span><span data-l="en">Pick your TV</span><span data-l="pt">Escolha a sua TV</span></span><i></i><span>§2</span></a></li>
           <li><a href="#sopro"><span><span data-l="en">Blow the cartridge</span><span data-l="pt">Sopre o cartucho</span></span><i></i><span>§3</span></a></li>
           <li><a href="#estante"><span><span data-l="en">The game shelf</span><span data-l="pt">A estante de jogos</span></span><i></i><span>§4</span></a></li>
-          <li><a href="#controle"><span><span data-l="en">100% gamepad &amp; Steam Deck</span><span data-l="pt">100% no controle &amp; Steam Deck</span></span><i></i><span>§5</span></a></li>
-          <li><a href="#extras"><span><span data-l="en">Achievements, cheats &amp; notes</span><span data-l="pt">Conquistas, cheats &amp; anotações</span></span><i></i><span>§6</span></a></li>
-          <li><a href="#ligar"><span><span data-l="en">Getting started</span><span data-l="pt">Como ligar</span></span><i></i><span>§7</span></a></li>
-          <li><a href="#especificacoes"><span><span data-l="en">Specifications</span><span data-l="pt">Especificações</span></span><i></i><span>§8</span></a></li>
+          <li><a href="#sixt"><span><span data-l="en">One file per game: .sixt</span><span data-l="pt">Um arquivo por jogo: .sixt</span></span><i></i><span>§5</span></a></li>
+          <li><a href="#controle"><span><span data-l="en">100% gamepad &amp; Steam Deck</span><span data-l="pt">100% no controle &amp; Steam Deck</span></span><i></i><span>§6</span></a></li>
+          <li><a href="#extras"><span><span data-l="en">Cheats &amp; notes</span><span data-l="pt">Cheats &amp; anotações</span></span><i></i><span>§7</span></a></li>
+          <li><a href="#ligar"><span><span data-l="en">Getting started</span><span data-l="pt">Como ligar</span></span><i></i><span>§8</span></a></li>
+          <li><a href="#especificacoes"><span><span data-l="en">Specifications</span><span data-l="pt">Especificações</span></span><i></i><span>§9</span></a></li>
           <li><a href="#avisos"><span><span data-l="en">Notices &amp; licenses</span><span data-l="pt">Avisos &amp; licenças</span></span><i></i><span>A</span></a></li>
         </ol>
       </div>
@@ -344,16 +349,16 @@
               shows the year, publisher, region, cartridge size, your play
               time, the <strong>IGDB rating</strong> and
               <strong>HowLongToBeat</strong> times — plus the back cover, the
-              cartridge and the <strong>manual (PDF) paged inside the
-              TV</strong>.
+              cartridge and the <strong>manual — PDF or scanned pages —
+              paged inside the TV</strong>.
             </p>
             <p data-l="pt">
               Os seus jogos ficam de pé na estante, com as caixas. O painel
               lateral mostra ano, editora, região, tamanho do cartucho, o seu
               tempo de jogo, a <strong>nota da IGDB</strong> e os tempos do
               <strong>HowLongToBeat</strong> — e ainda a contracapa, o
-              cartucho e o <strong>manual (PDF) folheado dentro da
-              TV</strong>.
+              cartucho e o <strong>manual — PDF ou páginas escaneadas —
+              folheado dentro da TV</strong>.
             </p>
             <p data-l="en">
               Search, favorites, "recently played", a history with time per
@@ -373,8 +378,9 @@
             <p data-l="en">
               Year, publisher, ratings and HowLongToBeat times for
               <strong>4,268 SNES games</strong> are built into the app — no
-              scraping, no account, no network. Box art comes from your own
-              image files. A local
+              scraping, no account, no network. Box art, manuals and
+              screenshots come from your own files, packed into each .sixt. A
+              local
               <a href="https://datomatic.no-intro.org/">No-Intro</a> DAT is
               optional, and one button renames your ROMs to the No-Intro
               standard, moving saves and art along.
@@ -382,8 +388,8 @@
             <p data-l="pt">
               Ano, editora, notas e tempos do HowLongToBeat de
               <strong>4.268 jogos de SNES</strong> vêm embutidos no app — sem
-              raspagem, sem conta, sem rede. As capas vêm de imagens suas. Um
-              DAT local do
+              raspagem, sem conta, sem rede. Capas, manuais e prints vêm de
+              arquivos seus, guardados dentro de cada .sixt. Um DAT local do
               <a href="https://datomatic.no-intro.org/">No-Intro</a> é
               opcional, e um botão renomeia as ROMs para o padrão No-Intro,
               levando saves e artes junto.
@@ -400,11 +406,102 @@
       </div>
     </section>
 
-    <!-- ===== §5 Controle ===== -->
-    <section class="secao" id="controle">
+
+    <!-- ===== §5 .sixt ===== -->
+    <section class="secao" id="sixt">
       <div class="pagina">
         <header class="secao-head">
           <span class="secao-num" aria-hidden="true">5</span>
+          <h2><span data-l="en">One file per game: .sixt</span><span data-l="pt">Um arquivo por jogo: .sixt</span></h2>
+        </header>
+        <div class="secao-grid">
+          <div class="secao-texto">
+            <p data-l="en">
+              New in <strong>2.0</strong>: every game is a single
+              <strong>.sixt</strong> file — a digital cartridge. The ROM, the
+              box, the back cover, the logo, the cartridge label, the manual,
+              screenshots and the game's details travel together, so a game is
+              one file to copy, back up or move to the Steam Deck.
+            </p>
+            <p data-l="pt">
+              Novidade da <strong>2.0</strong>: cada jogo é um único arquivo
+              <strong>.sixt</strong> — um cartucho digital. A ROM, a caixa, a
+              contracapa, o logo, a etiqueta do cartucho, o manual, os prints e
+              os dados do jogo andam juntos: um jogo é um arquivo só para
+              copiar, guardar ou levar para o Steam Deck.
+            </p>
+            <p data-l="en">
+              Saves stay <strong>outside</strong>, in
+              <code>saves/&lt;game&gt;/</code>: replacing or updating a .sixt
+              never touches your progress. Loose <code>.sfc</code>,
+              <code>.smc</code> and <code>.zip</code> ROMs still work — on the
+              shelf they get a <strong>Create .sixt</strong> button that packs
+              the ROM with its art, manual and built-in details in the
+              background.
+            </p>
+            <p data-l="pt">
+              Os saves ficam <strong>fora</strong>, em
+              <code>saves/&lt;jogo&gt;/</code>: trocar ou atualizar um .sixt
+              nunca mexe no seu progresso. ROMs soltas <code>.sfc</code>,
+              <code>.smc</code> e <code>.zip</code> continuam funcionando — na
+              estante elas ganham o botão <strong>Criar .sixt</strong>, que
+              monta o arquivo com as artes, o manual e os dados embutidos, em
+              segundo plano.
+            </p>
+          </div>
+          <aside class="lateral">
+            <h3><span data-l="en">inside a .sixt</span><span data-l="pt">dentro de um .sixt</span></h3>
+            <ul data-l="en">
+              <li>the ROM, without copier header, zstd-compressed</li>
+              <li>box, back cover, logo and cartridge art</li>
+              <li>the manual, as a PDF or one image per page</li>
+              <li>screenshots and <code>infos.json</code>: year, publisher, genre, players, description</li>
+              <li>the emulator preset</li>
+              <li>a CRC32 on every block</li>
+            </ul>
+            <ul data-l="pt">
+              <li>a ROM, sem cabeçalho de copiadora, comprimida em zstd</li>
+              <li>caixa, contracapa, logo e arte do cartucho</li>
+              <li>o manual, em PDF ou uma imagem por página</li>
+              <li>prints e <code>infos.json</code>: ano, editora, gênero, jogadores, descrição</li>
+              <li>o preset do emulador</li>
+              <li>CRC32 em cada bloco</li>
+            </ul>
+          </aside>
+        </div>
+        <figure class="figura figura-media">
+          <img src="assets/create-sixt.jpg" width="1280" height="800" loading="lazy"
+               data-alt-en="The shelf with Judge Dredd selected, a loose ROM: the side panel shows its logo, details and a Create .sixt button"
+               data-alt-pt="A estante com Judge Dredd selecionado, uma ROM solta: o painel lateral mostra o logo, os dados e o botão Criar .sixt"
+               alt="The shelf with Judge Dredd selected, a loose ROM: the side panel shows its logo, details and a Create .sixt button">
+          <figcaption><span>Fig. 9</span><b data-l="en">a loose ROM on the shelf: one click turns it into a .sixt</b><b data-l="pt">uma ROM solta na estante: um clique e ela vira .sixt</b></figcaption>
+        </figure>
+        <div class="aviso aviso-espaco">
+          <p class="aviso-titulo"><span data-l="en">coming from 1.x?</span><span data-l="pt">vindo da 1.x?</span></p>
+          <p data-l="en">
+            Nothing breaks: your loose ROMs and <code>assets/</code> folders keep
+            working. Convert games one at a time with <strong>Create
+            .sixt</strong>, or the whole library at once with the
+            <code>migrar-2</code> tool from the source code — it shows the plan
+            first, and moves the old ROMs to <code>backup-2.0/</code> instead of
+            deleting anything.
+          </p>
+          <p data-l="pt">
+            Nada quebra: as ROMs soltas e as pastas <code>assets/</code>
+            continuam funcionando. Converta um jogo por vez com <strong>Criar
+            .sixt</strong>, ou a biblioteca inteira com a ferramenta
+            <code>migrar-2</code> do código-fonte — ela mostra o plano antes e
+            move as ROMs antigas para <code>backup-2.0/</code>, sem apagar nada.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== §6 Controle ===== -->
+    <section class="secao secao-alt" id="controle">
+      <div class="pagina">
+        <header class="secao-head">
+          <span class="secao-num" aria-hidden="true">6</span>
           <h2><span data-l="en">100% gamepad &amp; Steam Deck</span><span data-l="pt">100% no controle &amp; Steam Deck</span></h2>
         </header>
         <div class="galeria-2">
@@ -413,31 +510,31 @@
                  data-alt-en="The controls screen: a Super Nintendo controller drawn on the TV, next to the list of mapped buttons"
                  data-alt-pt="A tela de controles: um controle de Super Nintendo desenhado na TV, ao lado da lista de botões mapeados"
                  alt="The controls screen: a Super Nintendo controller drawn on the TV, next to the list of mapped buttons">
-            <figcaption><span>Fig. 9</span><b data-l="en">the pad lights up what you press</b><b data-l="pt">o controle acende o que você aperta</b></figcaption>
+            <figcaption><span>Fig. 10</span><b data-l="en">the pad lights up what you press</b><b data-l="pt">o controle acende o que você aperta</b></figcaption>
           </figure>
           <figure class="figura">
             <img src="assets/keyboard.jpg" width="1280" height="800" loading="lazy"
-                 data-alt-en="The on-screen keyboard typing a masked password on the TV"
-                 data-alt-pt="O teclado na tela digitando uma senha mascarada na TV"
-                 alt="The on-screen keyboard typing a masked password on the TV">
-            <figcaption><span>Fig. 10</span><b data-l="en">an on-screen keyboard wherever you need to type</b><b data-l="pt">teclado na tela onde precisar digitar</b></figcaption>
+                 data-alt-en="The on-screen keyboard over the shelf, searching for castle"
+                 data-alt-pt="O teclado na tela sobre a estante, buscando por castle"
+                 alt="The on-screen keyboard over the shelf, searching for castle">
+            <figcaption><span>Fig. 11</span><b data-l="en">an on-screen keyboard wherever you need to type</b><b data-l="pt">teclado na tela onde precisar digitar</b></figcaption>
           </figure>
         </div>
         <div class="secao-grid">
           <div class="secao-texto">
             <p data-l="en">
-              Everything works with a controller — shelf, settings,
-              achievements login, screenshot captions. In game, hold
+              Everything works with a controller — shelf, settings, search,
+              screenshot captions. In game, hold
               <strong>Select + Start</strong> for the game menu: save and load
-              state, screenshot, notes, achievements, reset, eject. The left
+              state, screenshot, notes, reset, eject. The left
               stick works as the D-pad, and players 1 and 2 each get their own
               mapping, with Xbox, PlayStation or Nintendo button names.
             </p>
             <p data-l="pt">
-              Tudo funciona no controle — estante, configurações, login das
-              conquistas, legenda dos prints. No jogo, segure
+              Tudo funciona no controle — estante, configurações, busca,
+              legenda dos prints. No jogo, segure
               <strong>Select + Start</strong> para o menu do jogo: salvar e
-              carregar estado, print, anotações, conquistas, reset, ejetar. O
+              carregar estado, print, anotações, reset, ejetar. O
               analógico esquerdo funciona como direcional, e os jogadores 1 e 2
               têm mapas próprios, com os nomes dos botões de Xbox, PlayStation
               ou Nintendo.
@@ -462,35 +559,21 @@
       </div>
     </section>
 
-    <!-- ===== §6 Extras ===== -->
-    <section class="secao secao-alt" id="extras">
+    <!-- ===== §7 Extras ===== -->
+    <section class="secao" id="extras">
       <div class="pagina">
         <header class="secao-head">
-          <span class="secao-num" aria-hidden="true">6</span>
-          <h2><span data-l="en">Achievements, cheats &amp; notes</span><span data-l="pt">Conquistas, cheats &amp; anotações</span></h2>
+          <span class="secao-num" aria-hidden="true">7</span>
+          <h2><span data-l="en">Cheats &amp; notes</span><span data-l="pt">Cheats &amp; anotações</span></h2>
         </header>
-        <div class="galeria-2">
-          <figure class="figura">
-            <img src="assets/ra-notificacao.jpg" width="1280" height="800" loading="lazy"
-                 data-alt-en="An achievement unlocked notification with badge, name and points on the TV's chin"
-                 data-alt-pt="Notificação de conquista desbloqueada com badge, nome e pontos no queixo da TV"
-                 alt="An achievement unlocked notification with badge, name and points on the TV's chin">
-            <figcaption><span>Fig. 11</span><b data-l="en">unlocks show up on the TV's chin</b><b data-l="pt">os desbloqueios aparecem no queixo da TV</b></figcaption>
-          </figure>
-          <figure class="figura">
-            <img src="assets/dracula.jpg" width="1280" height="800" loading="lazy"
-                 data-alt-en="Castlevania - Dracula X title screen on the CRT tube, with the game logo and cartridge on the console panel"
-                 data-alt-pt="Tela de título de Castlevania - Dracula X no tubo CRT, com a logo e o cartucho do jogo no painel do console"
-                 alt="Castlevania - Dracula X title screen on the CRT tube, with the game logo and cartridge on the console panel">
-            <figcaption><span>Fig. 12</span><b data-l="en">every game wears its own logo and cartridge</b><b data-l="pt">cada jogo veste a sua logo e o seu cartucho</b></figcaption>
-          </figure>
-        </div>
+        <figure class="figura figura-media">
+          <img src="assets/dracula.jpg" width="1280" height="800" loading="lazy"
+               data-alt-en="Castlevania - Dracula X title screen on the CRT tube, with the game logo and cartridge on the console panel"
+               data-alt-pt="Tela de título de Castlevania - Dracula X no tubo CRT, com a logo e o cartucho do jogo no painel do console"
+               alt="Castlevania - Dracula X title screen on the CRT tube, with the game logo and cartridge on the console panel">
+          <figcaption><span>Fig. 12</span><b data-l="en">every game wears its own logo and cartridge</b><b data-l="pt">cada jogo veste a sua logo e o seu cartucho</b></figcaption>
+        </figure>
         <dl class="lista-recursos">
-          <div>
-            <dt><a href="https://retroachievements.org">RetroAchievements</a></dt>
-            <dd data-l="en">Hardcore or softcore, the game identified by its ROM hash, progress "X of Y" on the shelf and a medal for games you've beaten.</dd>
-            <dd data-l="pt">Hardcore ou softcore, o jogo identificado pelo hash da ROM, progresso "X de Y" na estante e medalha para os jogos zerados.</dd>
-          </div>
           <div>
             <dt>Cheat Genius</dt>
             <dd data-l="en">A 90s-accessory-style cheat screen that boots before the game, with each game's cheat list and a code pad for your own Game Genie and RAM codes.</dd>
@@ -515,11 +598,11 @@
       </div>
     </section>
 
-    <!-- ===== §7 Como ligar ===== -->
-    <section class="secao" id="ligar">
+    <!-- ===== §8 Como ligar ===== -->
+    <section class="secao secao-alt" id="ligar">
       <div class="pagina">
         <header class="secao-head">
-          <span class="secao-num" aria-hidden="true">7</span>
+          <span class="secao-num" aria-hidden="true">8</span>
           <h2><span data-l="en">Getting started</span><span data-l="pt">Como ligar</span></h2>
         </header>
         <ol class="passos">
@@ -527,13 +610,13 @@
             <p class="passo-num"><span data-l="en">step 1</span><span data-l="pt">passo 1</span></p>
             <h3><span data-l="en">Download the app</span><span data-l="pt">Baixe o app</span></h3>
             <p data-l="en">
-              <a href="https://github.com/ticianocorral/sixteen/releases/latest">Latest release</a>:
+              <a href="https://github.com/ticianocorral/sixteen/releases">Releases page</a>:
               <strong>DMG</strong> for macOS, <strong>zip</strong> for Windows,
               <strong>AppImage</strong> or <strong>Flatpak</strong> for Linux
               and the Steam Deck — SDL3 included, nothing else to install.
             </p>
             <p data-l="pt">
-              <a href="https://github.com/ticianocorral/sixteen/releases/latest">Última release</a>:
+              <a href="https://github.com/ticianocorral/sixteen/releases">Página de releases</a>:
               <strong>DMG</strong> para macOS, <strong>zip</strong> para
               Windows, <strong>AppImage</strong> ou <strong>Flatpak</strong>
               para Linux e Steam Deck — com a SDL3 junto, sem instalar mais
@@ -545,28 +628,33 @@
             <h3><span data-l="en">Install the core</span><span data-l="pt">Instale o núcleo</span></h3>
             <p data-l="en">
               With no core installed, the home screen offers to
-              <strong>download the snes9x core</strong> from the libretro
-              buildbot, checked with SHA-256 — and keeps it up to date.
+              <strong>download the snes9x core</strong> from the project's own
+              GitHub release, checked against a SHA-256 pinned in the app — and
+              keeps it up to date.
             </p>
             <p data-l="pt">
               Sem núcleo instalado, a tela inicial oferece
-              <strong>baixar o núcleo snes9x</strong> do buildbot da libretro,
-              conferido por SHA-256 — e o mantém atualizado.
+              <strong>baixar o núcleo snes9x</strong> da release do próprio
+              projeto no GitHub, conferido contra um SHA-256 fixado no app — e
+              o mantém atualizado.
             </p>
           </li>
           <li class="passo">
             <p class="passo-num"><span data-l="en">step 3</span><span data-l="pt">passo 3</span></p>
             <h3><span data-l="en">Add your games</span><span data-l="pt">Coloque seus jogos</span></h3>
             <p data-l="en">
-              Put your <code>.sfc</code>, <code>.smc</code> or
-              <code>.zip</code> ROMs in the <code>roms/</code> folder, and the
-              art (optional) in <code>assets/</code>, with the same name as the
-              ROM.
+              Put your <code>.sixt</code> files — or loose <code>.sfc</code>,
+              <code>.smc</code> and <code>.zip</code> ROMs — in the
+              <code>roms/</code> folder. For loose ROMs, art goes in
+              <code>assets/</code> with the same name as the ROM; then
+              <strong>Create .sixt</strong> packs it all into one file.
             </p>
             <p data-l="pt">
-              Coloque as ROMs <code>.sfc</code>, <code>.smc</code> ou
-              <code>.zip</code> na pasta <code>roms/</code>, e as artes
-              (opcionais) em <code>assets/</code>, com o mesmo nome da ROM.
+              Coloque os arquivos <code>.sixt</code> — ou ROMs soltas
+              <code>.sfc</code>, <code>.smc</code> e <code>.zip</code> — na
+              pasta <code>roms/</code>. Para ROMs soltas, as artes vão em
+              <code>assets/</code> com o mesmo nome da ROM; depois o
+              <strong>Criar .sixt</strong> junta tudo num arquivo só.
             </p>
           </li>
         </ol>
@@ -616,16 +704,19 @@
             The app ships no box art, logos or manuals: they come from your own
             images, in <code>assets/cover</code>, <code>assets/backcover</code>,
             <code>assets/logo</code>, <code>assets/cartridge</code> and
-            <code>assets/manual</code>, with the <strong>same name as the ROM
-            file</strong>. Some community packs (a few need a free account; the
+            <code>assets/manual</code> (a PDF, or a folder with one image per
+            page), with the <strong>same name as the ROM file</strong> — and
+            go into the .sixt when you create it. Some community packs (a few need a free account; the
             material belongs to each pack's authors):
           </p>
           <p data-l="pt">
             O app não distribui capas, logos nem manuais: eles vêm de imagens
             suas, nas pastas <code>assets/cover</code>,
             <code>assets/backcover</code>, <code>assets/logo</code>,
-            <code>assets/cartridge</code> e <code>assets/manual</code>, com o
-            <strong>mesmo nome do arquivo da ROM</strong>. Alguns acervos da
+            <code>assets/cartridge</code> e <code>assets/manual</code> (um PDF,
+            ou uma pasta com uma imagem por página), com o <strong>mesmo nome
+            do arquivo da ROM</strong> — e entram no .sixt quando você o cria.
+            Alguns acervos da
             comunidade (alguns pedem cadastro gratuito; o material pertence
             aos autores de cada pacote):
           </p>
@@ -656,16 +747,17 @@
       </div>
     </section>
 
-    <!-- ===== §8 Especificações ===== -->
-    <section class="secao secao-alt" id="especificacoes">
+    <!-- ===== §9 Especificações ===== -->
+    <section class="secao" id="especificacoes">
       <div class="pagina">
         <header class="secao-head">
-          <span class="secao-num" aria-hidden="true">8</span>
+          <span class="secao-num" aria-hidden="true">9</span>
           <h2><span data-l="en">Specifications</span><span data-l="pt">Especificações</span></h2>
         </header>
         <table class="tabela tabela-larga">
           <tbody>
             <tr><th><span data-l="en">emulation</span><span data-l="pt">emulação</span></th><td><span data-l="en"><a href="https://www.snes9x.com/">snes9x</a> (libretro core) — downloaded and updated by the app; SixteeN is the console around it, <strong>not a new emulator</strong></span><span data-l="pt"><a href="https://www.snes9x.com/">snes9x</a> (core libretro) — baixado e atualizado pelo app; o SixteeN é o console ao redor, <strong>não um emulador novo</strong></span></td></tr>
+            <tr><th><span data-l="en">games</span><span data-l="pt">jogos</span></th><td><span data-l="en"><code>.sixt</code> (one file per game: ROM, art, manual, details) plus loose <code>.sfc</code> / <code>.smc</code> / <code>.zip</code></span><span data-l="pt"><code>.sixt</code> (um arquivo por jogo: ROM, artes, manual, dados) e ROMs soltas <code>.sfc</code> / <code>.smc</code> / <code>.zip</code></span></td></tr>
             <tr><th><span data-l="en">video</span><span data-l="pt">vídeo</span></th><td><span data-l="en">Blargg's NTSC filter, 7 screen looks, scanlines and masks, full screen at the display's native resolution</span><span data-l="pt">filtro NTSC do Blargg, 7 visuais de tela, scanlines e máscaras, tela cheia na resolução nativa do monitor</span></td></tr>
             <tr><th><span data-l="en">audio</span><span data-l="pt">áudio</span></th><td><span data-l="en">48 kHz stereo; TV speaker or "3-in-1" sound, optional hiss and flyback whine</span><span data-l="pt">48 kHz estéreo; som da TV ou do "3 em 1", chiado e zumbido do flyback opcionais</span></td></tr>
             <tr><th><span data-l="en">code</span><span data-l="pt">código</span></th><td><span data-l="en"><a href="https://www.rust-lang.org/">Rust</a> on <a href="https://wiki.libsdl.org/SDL3/FrontPage">SDL3</a>, in four layers of crates: presentation, domain, emulation, platform</span><span data-l="pt"><a href="https://www.rust-lang.org/">Rust</a> sobre <a href="https://wiki.libsdl.org/SDL3/FrontPage">SDL3</a>, em quatro camadas de crates: apresentação, domínio, emulação, plataforma</span></td></tr>
@@ -678,7 +770,7 @@
     </section>
 
     <!-- ===== A Avisos & licenças ===== -->
-    <section class="secao" id="avisos">
+    <section class="secao secao-alt" id="avisos">
       <div class="pagina">
         <header class="secao-head">
           <span class="secao-num secao-num-alt" aria-hidden="true">A</span>
@@ -688,13 +780,13 @@
           <p class="aviso-titulo"><span data-l="en">important notice</span><span data-l="pt">aviso importante</span></p>
           <p data-l="en">
             <strong>No ROM or core ships with the app</strong>: your games are
-            yours, and the snes9x core is downloaded straight from the official
-            libretro buildbot.
+            yours, and the snes9x core is downloaded on demand, verified by
+            SHA-256.
           </p>
           <p data-l="pt">
             <strong>Nenhuma ROM ou núcleo vem com o app</strong>: os seus jogos
-            são seus, e o núcleo snes9x é baixado direto do buildbot oficial da
-            libretro.
+            são seus, e o núcleo snes9x é baixado sob demanda, conferido por
+            SHA-256.
           </p>
         </div>
         <div class="secao-grid secao-grid-igual">
@@ -703,8 +795,7 @@
             <p data-l="en">
               Every image is a <strong>real capture of the app</strong>, taken
               with the author's own library — Contra III, Castlevania: Dracula
-              X, Aladdin and friends. The achievement notification comes from an
-              earlier version, with Mighty Morphin Power Rangers. Box art and
+              X, Aladdin and friends. Box art and
               commercial games belong to their owners. To try it without a ROM of
               your own, the open-source homebrew Platformer Example (by
               <a href="https://github.com/NovaSquirrel/snes-platformer-example">NovaSquirrel</a>)
@@ -716,8 +807,7 @@
             <p data-l="pt">
               Todas as imagens são <strong>prints de verdade do app</strong>,
               feitos com a biblioteca do autor — Contra III, Castlevania:
-              Dracula X, Aladdin e companhia. A notificação de conquista é de
-              uma versão anterior, com Mighty Morphin Power Rangers. As capas e
+              Dracula X, Aladdin e companhia. As capas e
               os jogos comerciais pertencem aos seus donos. Para testar sem ROM
               própria, o homebrew open source Platformer Example (de
               <a href="https://github.com/NovaSquirrel/snes-platformer-example">NovaSquirrel</a>)
@@ -736,9 +826,6 @@
               why the core never ships in the package. Third parties are listed
               in
               <a href="https://github.com/ticianocorral/sixteen/blob/main/THIRD-PARTY-NOTICES.md">THIRD-PARTY-NOTICES.md</a>.
-              RetroAchievements is a
-              <a href="https://retroachievements.org">third-party service</a>
-              and needs its own account.
             </p>
             <p data-l="pt">
               SixteeN é um projeto pessoal, sem fins comerciais, sob licença
@@ -746,9 +833,6 @@
               O snes9x tem licença própria não comercial — é por isso que o
               núcleo nunca vem no pacote. Terceiros listados em
               <a href="https://github.com/ticianocorral/sixteen/blob/main/THIRD-PARTY-NOTICES.md">THIRD-PARTY-NOTICES.md</a>.
-              RetroAchievements é um
-              <a href="https://retroachievements.org">serviço de terceiros</a>
-              e precisa de conta própria.
             </p>
           </div>
         </div>
@@ -778,6 +862,6 @@
 
   </main>
 
-  <script src="js/main.js?v=7"></script>
+  <script src="js/main.js?v=8"></script>
 </body>
 </html>
