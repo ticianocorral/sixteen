@@ -3,7 +3,7 @@
 # o cargo-sources.json gerado por gerar-cargo-sources.py.
 #
 # Diferenças para o flatpak de publicação própria
-# (packaging/flatpak/dev.ticianocorral.sixteen.yml): aqui o build NÃO usa
+# (packaging/flatpak/io.github.ticianocorral.sixteen.yml): aqui o build NÃO usa
 # rede (regra do Flathub) — as dependências vêm do cargo-sources.json
 # (crates.io com sha256, incluindo o SDL embutido nos crates sdl3-src/
 # sdl3-image-src/sdl3-mixer-src que o feature vendored-sdl compila) e o
@@ -22,8 +22,7 @@ finish-args:
   # pulseaudio também dá o microfone: a cena de soprar o cartucho ouve
   # o sopro (opcional, desligado por padrão).
   - --socket=pulseaudio
-  # Network: RetroAchievements (login/conquistas/badges) e o download do
-  # core snes9x na primeira execução — este vem do asset da release do
+  # Network: o download do core snes9x na primeira execução — este vem do asset da release do
   # próprio projeto no GitHub e é aceito somente com o SHA-256 batendo com
   # o hash embutido no binário (ver crates/app/src/core_update.rs). O
   # self-update do app fica desabilitado dentro do Flatpak: quem atualiza

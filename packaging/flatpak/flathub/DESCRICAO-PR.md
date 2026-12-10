@@ -14,7 +14,7 @@ cartridge in the slot, Power/Reset switches) and a game shelf with 3D
 boxes. Games are inserted as cartridges with animation, and the console
 boots only when you flip Power. Includes save states, a pause notebook
 with cheats and screenshot slots, a PDF reader for manuals and magazines
-(the "Library" screen), RetroAchievements, an NTSC RF filter, per-game
+(the "Library" screen), an NTSC RF filter, per-game
 play-time tracking, and an offline database built into the binary
 (4,268 SNES titles: canonical name, year, publisher, ratings,
 HowLongToBeat times).
@@ -45,8 +45,7 @@ Homepage: https://github.com/ticianocorral/sixteen
 
 **Requested permissions**
 
-- `--share=network` — RetroAchievements (opt-in login, achievements and
-  badge art) and the user-triggered snes9x core download described above
+- `--share=network` — the user-triggered snes9x core download described above
   (first run, from the project's GitHub release, SHA-256 verified).
 - `--device=dri` — GPU rendering (SDL3 renderer).
 - `--device=all` — gamepads/joysticks via SDL's evdev/hidraw backend

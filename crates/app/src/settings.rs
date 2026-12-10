@@ -16,8 +16,7 @@ use anyhow::Result;
 #[allow(unused_imports)]
 use sixteen_platform::tr;
 use sixteen_platform::{
-    Cabinet, MenuMode, MenuNav, Osk, OskOutcome, Platform, Screen, SettingsButton,
-    SettingsPanelInfo, TextField,
+    Cabinet, MenuMode, MenuNav, Platform, Screen, SettingsButton, SettingsPanelInfo,
 };
 
 use crate::config::Config;
@@ -42,13 +41,12 @@ const LIST_TOP: i32 = MARGIN + 50;
 /// (plan revision: "se for interessante faça secoes na configuração").
 /// Labels read the active language on every call (not a `const`: the
 /// English base and the pt-BR fallback are picked at runtime).
-fn section_names() -> [&'static str; 6] {
+fn section_names() -> [&'static str; 5] {
     [
         tr!("controls", "controles"),
         tr!("game", "jogo"),
         tr!("picture & sound", "imagem e som"),
         tr!("shelf", "estante"),
-        tr!("achievements", "conquistas"),
         tr!("system", "sistema"),
     ]
 }
@@ -56,13 +54,7 @@ const SEC_CONTROLES: usize = 0;
 const SEC_JOGO: usize = 1;
 const SEC_IMAGEM: usize = 2;
 const SEC_ESTANTE: usize = 3;
-const SEC_CONQUISTAS: usize = 4;
-const SEC_SISTEMA: usize = 5;
-
-/// Which "conquistas" row the text-entry editor is attached to.
-const RA_ROW_USER: usize = 0;
-const RA_ROW_TOKEN: usize = 1;
-const RA_ROW_SENHA: usize = 2;
+const SEC_SISTEMA: usize = 4;
 
 /// LB/RB (ou LT/RT): a seção vizinha, com volta nas pontas — todas as
 /// seções ficam a um aperto de ombro, sem precisar do mouse no painel.
@@ -72,47 +64,6 @@ fn step_section(sec: usize, forward: bool) -> usize {
         (sec + 1) % n
     } else {
         (sec + n - 1) % n
-    }
-}
-
-/// Quantos caracteres cabem nos campos das conquistas.
-const RA_FIELD_LIMIT: usize = 40;
-
-/// Abre o editor de um campo das conquistas (usuário, chave, senha): o
-/// usuário parte do valor atual; chave e senha começam vazios (a senha é
-/// mascarada). `paste` já entra colado (botão direito). O teclado na tela
-/// abre quando a última entrada foi do controle.
-fn begin_ra_edit(
-    plat: &Platform,
-    cab: &Cabinet,
-    cfg: &Config,
-    row: usize,
-    paste: Option<String>,
-    field: &mut TextField,
-    osk: &mut Osk,
-) {
-    let initial = if row == RA_ROW_USER {
-        cfg.ra_user.as_str()
-    } else {
-        ""
-    };
-    *field = TextField::new(initial, RA_FIELD_LIMIT, row == RA_ROW_SENHA);
-    if let Some(p) = paste {
-        field.insert_str(&p);
-    }
-    osk.begin(plat.last_input_was_pad());
-    plat.start_text_input(cab);
-}
-
-/// O título do teclado na tela de cada campo.
-fn ra_field_title(row: usize) -> &'static str {
-    match row {
-        RA_ROW_USER => tr!("RetroAchievements username", "usuário do RetroAchievements"),
-        RA_ROW_TOKEN => tr!(
-            "RetroAchievements web API key",
-            "chave da web API do RetroAchievements"
-        ),
-        _ => tr!("RetroAchievements password", "senha do RetroAchievements"),
     }
 }
 
@@ -127,8 +78,6 @@ fn row_count(sec: usize) -> usize {
         SEC_IMAGEM => 7,
         // tema / sugestão da noite / renomear ROMs
         SEC_ESTANTE => 3,
-        // usuário / token / senha / testar login / hardcore
-        SEC_CONQUISTAS => 5,
         // núcleo / checar updates / idioma
         SEC_SISTEMA => 3,
         _ => 0,
@@ -160,23 +109,12 @@ enum CoreStatus {
     Failed(String),
 }
 
-/// The "testar login" row's state — the same Idle/busy/ok/fail shape the
-/// core row uses, minus progress (one small request).
-enum LoginStatus {
-    Idle,
-    Checking,
-    Ok(String),
-    Failed(String),
-}
-
 /// Run the settings screen until the player backs all the way out. Returns
 /// `true` if the whole app should quit (window closed / Cmd-Q) instead of
 /// returning to the shelf.
 /// A tela de configurações. Os ajustes valem na hora (idioma, tela cheia,
 /// hiss...), mas o `sixteen.cfg` é gravado UMA vez, ao sair, se algo mudou
-/// — segurar uma seta num ajuste gerava uma gravação por passo. Login e
-/// token do RetroAchievements continuam gravando na hora (credencial não
-/// espera a saída da tela).
+/// — segurar uma seta num ajuste gerava uma gravação por passo.
 pub fn run(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Result<bool> {
     // O menu de imagem da TV pode ter mudado desde a última gravação:
     // entra no `cfg` antes, para esta gravação não salvar o valor velho.
@@ -203,47 +141,11 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
     // network), so unlike the core download there's no worker/progress to
     // track, just a one-shot summary.
     let mut rename_status: Option<String> = None;
-    // RA account rows (plan: `docs/plano-retroachievements.md`, fase 1):
-    // the free-text editor (same deliberate keyboard exception as the
-    // shelf's filter box) and the login-test worker.
-    let mut ra_editing: Option<usize> = None;
-    let mut ra_draft = TextField::new("", RA_FIELD_LIMIT, false);
-    let mut ra_osk = Osk::new();
-    let mut login_status = LoginStatus::Idle;
-    let mut login_worker: Option<Receiver<Result<String, String>>> = None;
-    // O worker em andamento é o login Connect (senha → token)? Se sim, o
-    // `Ok` guarda o token no cfg em vez de só exibir.
-    let mut login_connect = false;
     let frame_time = crate::runner::UI_FRAME;
     let mut next = Instant::now();
     cab.set_close_button(true);
 
     loop {
-        if let Some(rx) = &login_worker {
-            match rx.try_recv() {
-                Ok(Ok(token)) => {
-                    if login_connect {
-                        cfg.ra_connect = Some(token);
-                        let _ = cfg.save();
-                        login_status = tr!(
-                            LoginStatus::Ok("account linked — achievements unlocked".to_string()),
-                            LoginStatus::Ok("conta conectada — conquistas liberadas".to_string())
-                        );
-                        login_connect = false;
-                    } else {
-                        login_status = LoginStatus::Ok(token);
-                    }
-                    login_worker = None;
-                }
-                Ok(Err(e)) => {
-                    login_status = LoginStatus::Failed(e);
-                    login_worker = None;
-                    login_connect = false;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => login_worker = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
         if let Some(rx) = &core_worker {
             while let Ok(msg) = rx.try_recv() {
                 match msg {
@@ -262,77 +164,6 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
                     }
                 }
             }
-        }
-
-        // While editing an RA field, ONLY the text-entry side is polled —
-        // a `poll_menu` first would drain (and discard) the TextInput
-        // events before `poll_text_entry` ever sees them.
-        if let Some(row) = ra_editing {
-            let te = plat.poll_text_entry();
-            let outcome = ra_osk.update(&te, &mut ra_draft, plat);
-            if outcome == OskOutcome::Quit {
-                return Ok(true);
-            }
-            let committed = outcome == OskOutcome::Commit;
-            let cancelled = outcome == OskOutcome::Cancel;
-            if committed {
-                let typed = ra_draft.text().trim().to_string();
-                if row == RA_ROW_USER {
-                    cfg.ra_user = typed;
-                } else if row == RA_ROW_SENHA {
-                    // A senha nunca é gravada: vira token Connect por
-                    // login2 — ele que autentica a lógica das conquistas e
-                    // a submissão (plan revision: a web key ficou readonly).
-                    let (user, senha) = (cfg.ra_user.clone(), typed);
-                    if user.is_empty() || senha.is_empty() {
-                        login_status = tr!(
-                            LoginStatus::Failed("fill in the username and password".to_string()),
-                            LoginStatus::Failed("preencha usuário e senha".to_string())
-                        );
-                    } else {
-                        login_status = LoginStatus::Checking;
-                        let (tx, rx) = mpsc::channel();
-                        std::thread::spawn(move || {
-                            let _ = tx.send(crate::ra::connect_login(&user, &senha));
-                        });
-                        login_worker = Some(rx);
-                        login_connect = true;
-                    }
-                } else {
-                    cfg.ra_token = typed;
-                }
-                let _ = cfg.save();
-                if !matches!(login_status, LoginStatus::Checking) {
-                    login_status = LoginStatus::Idle;
-                }
-                ra_editing = None;
-                plat.stop_text_input(cab);
-            } else if cancelled {
-                ra_editing = None;
-                plat.stop_text_input(cab);
-            }
-            // Clicks during editing do nothing (same rule as the shelf's
-            // filter box): finish or cancel the field first.
-            cab.set_settings_panel(SettingsPanelInfo {
-                title: tr!("settings", "configurações").to_string(),
-                sections: section_names().iter().map(|s| s.to_string()).collect(),
-                selected: sec,
-            });
-            let draft_shown = ra_draft.display();
-            let view = View {
-                sec,
-                sel,
-                core_status: &core_status,
-                rename_status: rename_status.as_deref(),
-                login_status: &login_status,
-                ra_editing,
-                ra_draft: &draft_shown,
-                osk: ra_editing.map(|row| (&ra_osk, &ra_draft, ra_field_title(row))),
-                controls: Some((&controls, &*plat)),
-            };
-            cab.frame_settings(BG, |d| draw_section(d, cfg, &view));
-            crate::runner::pace_ui(&mut next, frame_time, plat, cab);
-            continue;
         }
 
         plat.set_hold_pad_order(sec == SEC_CONTROLES);
@@ -384,45 +215,12 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
                                     cab,
                                     cfg,
                                     &mut sec,
-                                    &mut ra_editing,
                                     i,
                                     &mut core_status,
                                     &mut core_worker,
                                     &mut rename_status,
-                                    &mut login_status,
-                                    &mut login_worker,
                                 );
-                                if let Some(row) = ra_editing {
-                                    begin_ra_edit(
-                                        plat,
-                                        cab,
-                                        cfg,
-                                        row,
-                                        None,
-                                        &mut ra_draft,
-                                        &mut ra_osk,
-                                    );
-                                }
                             }
-                        }
-                    }
-                }
-            }
-            // Botão direito no usuário/token: abre o campo já colando — o
-            // caminho curto do token copiado direto no browser. Só os campos
-            // de texto: as outras linhas fazem coisa demais para disparar no
-            // botão "errado".
-            if let Some((cx, cy)) = m.right_click {
-                let (ox, oy) = cab.window_to_output(cx, cy);
-                if let Some((_, ly)) = cab.hit_screen_point(ox, oy) {
-                    if let Some(i) = row_at(sec, ly) {
-                        if sec == SEC_CONQUISTAS
-                            && matches!(i, RA_ROW_USER | RA_ROW_TOKEN | RA_ROW_SENHA)
-                        {
-                            sel = i;
-                            ra_editing = Some(i);
-                            let paste = plat.paste_from_clipboard();
-                            begin_ra_edit(plat, cab, cfg, i, paste, &mut ra_draft, &mut ra_osk);
                         }
                     }
                 }
@@ -465,22 +263,15 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
                     MenuNav::Back => return Ok(false),
                     MenuNav::Confirm => {
                         let cur = sel;
-                        let was_editing = ra_editing.is_some();
                         activate_row(
                             cab,
                             cfg,
                             &mut sec,
-                            &mut ra_editing,
                             cur,
                             &mut core_status,
                             &mut core_worker,
                             &mut rename_status,
-                            &mut login_status,
-                            &mut login_worker,
                         );
-                        if let (false, Some(row)) = (was_editing, ra_editing) {
-                            begin_ra_edit(plat, cab, cfg, row, None, &mut ra_draft, &mut ra_osk);
-                        }
                     }
                     // The toggle/slider rows keep their old left/right
                     // feel; everything else ignores them.
@@ -499,16 +290,11 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
             selected: sec,
         });
 
-        let draft_shown = ra_draft.display();
         let view = View {
             sec,
             sel,
             core_status: &core_status,
             rename_status: rename_status.as_deref(),
-            login_status: &login_status,
-            ra_editing,
-            ra_draft: &draft_shown,
-            osk: None,
             controls: Some((&controls, &*plat)),
         };
         cab.frame_settings(BG, |d| draw_section(d, cfg, &view));
@@ -527,13 +313,10 @@ fn activate_row(
     cab: &mut Cabinet,
     cfg: &mut Config,
     sec: &mut usize,
-    ra_editing: &mut Option<usize>,
     i: usize,
     core_status: &mut CoreStatus,
     core_worker: &mut Option<Receiver<CoreUpdateMsg>>,
     rename_status: &mut Option<String>,
-    login_status: &mut LoginStatus,
-    login_worker: &mut Option<Receiver<Result<String, String>>>,
 ) {
     match *sec {
         SEC_JOGO => match i {
@@ -559,42 +342,8 @@ fn activate_row(
                 apply_lang(cfg);
             }
         },
-        SEC_CONQUISTAS => match i {
-            RA_ROW_USER | RA_ROW_TOKEN | RA_ROW_SENHA => *ra_editing = Some(i),
-            3 => start_login_test(cfg, login_status, login_worker),
-            _ => {
-                cfg.ra_hardcore = !cfg.ra_hardcore;
-            }
-        },
         _ => {}
     }
-}
-
-/// Kick off the login test on a worker thread (plan fase 1) — one small
-/// request, but network is network: the row shows "testando..." until the
-/// `mpsc` reply lands.
-fn start_login_test(
-    cfg: &Config,
-    status: &mut LoginStatus,
-    worker: &mut Option<Receiver<Result<String, String>>>,
-) {
-    if matches!(status, LoginStatus::Checking) {
-        return;
-    }
-    if cfg.ra_user.is_empty() || cfg.ra_token.is_empty() {
-        *status = tr!(
-            LoginStatus::Failed("fill in the username and token first".to_string()),
-            LoginStatus::Failed("preencha usuário e token antes".to_string())
-        );
-        return;
-    }
-    let (tx, rx) = mpsc::channel();
-    let (user, token) = (cfg.ra_user.clone(), cfg.ra_token.clone());
-    std::thread::spawn(move || {
-        let _ = tx.send(crate::ra::test_login(&user, &token));
-    });
-    *worker = Some(rx);
-    *status = LoginStatus::Checking;
 }
 
 /// The left/right adjustments — toggles flip, multi-value rows step in the
@@ -634,9 +383,6 @@ fn adjust_row(cfg: &mut Config, sec: usize, sel: usize, cab: &mut Cabinet, right
         (SEC_SISTEMA, 2) => {
             cfg.lang = cfg.lang.cycle();
             apply_lang(cfg);
-        }
-        (SEC_CONQUISTAS, 4) => {
-            cfg.ra_hardcore = !cfg.ra_hardcore;
         }
         _ => {}
     }
@@ -841,24 +587,13 @@ struct View<'a> {
     sel: usize,
     core_status: &'a CoreStatus,
     rename_status: Option<&'a str>,
-    login_status: &'a LoginStatus,
-    ra_editing: Option<usize>,
-    ra_draft: &'a str,
-    /// O teclado na tela do campo em edição: estado, campo e título.
-    osk: Option<(&'a Osk, &'a TextField, &'static str)>,
     controls: Option<(&'a ControlsScreen, &'a Platform)>,
 }
 
 fn draw_section(d: &mut Screen, cfg: &Config, v: &View) {
     draw_section_body(d, cfg, v);
-    // A legenda dos botões do controle (todas as seções) e, em edição, o
-    // teclado na tela por cima.
-    if v.osk.is_none() {
-        draw_pad_legend(d, v.sec);
-    }
-    if let Some((osk, field, title)) = v.osk {
-        osk.draw(d, field, title);
-    }
+    // A legenda dos botões do controle, em todas as seções.
+    draw_pad_legend(d, v.sec);
 }
 
 /// A legenda de botões, uma linha acima da dica de cada seção — o mesmo
@@ -895,7 +630,6 @@ fn draw_section_body(d: &mut Screen, cfg: &Config, v: &View) {
         SEC_IMAGEM => draw_imagem(d, cfg, v.sel),
         SEC_ESTANTE => draw_estante(d, cfg, v.sel, v.rename_status),
         SEC_SISTEMA => draw_sistema(d, cfg, v.sel, v.core_status),
-        SEC_CONQUISTAS => draw_conquistas(d, cfg, v.sel, v.login_status, v.ra_editing, v.ra_draft),
         _ => draw_jogo(d, cfg, v.sel),
     }
 }
@@ -1071,123 +805,6 @@ fn draw_sistema(d: &mut Screen, cfg: &Config, sel: usize, core_status: &CoreStat
     );
 }
 
-fn draw_conquistas(
-    d: &mut Screen,
-    cfg: &Config,
-    sel: usize,
-    login: &LoginStatus,
-    editing: Option<usize>,
-    draft: &str,
-) {
-    let x = MARGIN;
-    d.text(x, MARGIN, 2, TEXT, tr!("achievements", "conquistas"));
-    let field = |row: usize, label: &str, value: &str| {
-        if editing == Some(row) {
-            format!("{label}: {draft}_")
-        } else if value.is_empty() {
-            tr!(format!("{label}: (empty)"), format!("{label}: (vazio)"))
-        } else {
-            // Segredos (token, senha) não voltam para a tela, nem
-            // mascarados — só a certeza de que estão lá.
-            if row == RA_ROW_TOKEN {
-                tr!(format!("{label}: (set)"), format!("{label}: (configurado)"))
-            } else {
-                format!("{label}: {value}")
-            }
-        }
-    };
-    let senha_label = if cfg.ra_connect.is_some() {
-        tr!("Password: (connected)", "Senha: (conectado)").to_string()
-    } else {
-        tr!(
-            "Password: (empty — achievements stay off)",
-            "Senha: (vazio — conquistas ficam desligadas)"
-        )
-        .to_string()
-    };
-    let login_label = match login {
-        LoginStatus::Idle => {
-            if cfg.ra_user.is_empty() && cfg.ra_token.is_empty() {
-                tr!("Test login", "Testar login").to_string()
-            } else {
-                tr!("Test login (not tested yet)", "Testar login (não testado)").to_string()
-            }
-        }
-        LoginStatus::Checking => {
-            tr!("Test login: testing...", "Testar login: testando...").to_string()
-        }
-        LoginStatus::Ok(l) => tr!(
-            format!("Test login: ok — {l}"),
-            format!("Testar login: ok — {l}")
-        ),
-        LoginStatus::Failed(e) => tr!(format!("Test login: {e}"), format!("Testar login: {e}")),
-    };
-    let rows = [
-        field(RA_ROW_USER, tr!("Username", "Usuário"), &cfg.ra_user),
-        field(
-            RA_ROW_TOKEN,
-            tr!("Web API key", "Chave da web API"),
-            &cfg.ra_token,
-        ),
-        if editing == Some(RA_ROW_SENHA) {
-            format!("{}: {draft}_", tr!("Password", "Senha"))
-        } else {
-            senha_label
-        },
-        login_label,
-        tr!(
-            format!(
-                "Hardcore mode: {}",
-                if cfg.ra_hardcore {
-                    tr!(
-                        "on (no cheats/savestates)",
-                        "ligado (sem cheats/savestates)"
-                    )
-                } else {
-                    tr!("off", "desligado")
-                }
-            ),
-            format!(
-                "Modo hardcore: {}",
-                if cfg.ra_hardcore {
-                    "ligado (sem cheats/savestates)"
-                } else {
-                    "desligado"
-                }
-            )
-        ),
-    ];
-    let mut y = LIST_TOP;
-    for (i, row) in rows.iter().enumerate() {
-        draw_row(d, x, y, row, i == sel);
-        y += ROW_H;
-    }
-    d.text(
-        x,
-        y + 8,
-        1,
-        DIM,
-        "key: retroachievements.org -> settings -> keys",
-    );
-    d.text(
-        x,
-        y + 8 + 20,
-        1,
-        DIM,
-        tr!(
-            "password: the same one from the site — links your account so achievements unlock and sync",
-            "senha: a mesma do site — conecta a conta para desbloquear e sincronizar conquistas"
-        ),
-    );
-    draw_hint(
-        d,
-        tr!(
-            "click to edit, right-click to paste, cmd+c to copy -- enter confirms, esc cancels",
-            "clique edita, botão direito cola, cmd+c copia -- enter confirma, esc cancela"
-        ),
-    );
-}
-
 /// The one-line help at the bottom of the tube, inside it like the shelf's
 /// own footer text (shared by every section so the sections read the same).
 fn draw_hint(d: &mut Screen, s: &str) {
@@ -1209,15 +826,8 @@ pub fn capture_preview(
         "video" | "imagem" => SEC_IMAGEM,
         "estante" | "shelf" => SEC_ESTANTE,
         "sistema" => SEC_SISTEMA,
-        "conquistas" | "conquistas-osk" | "osk" => SEC_CONQUISTAS,
         _ => SEC_CONTROLES,
     };
-    // `--debug-settings osk`: a senha sendo digitada no teclado na tela.
-    let preview_osk = matches!(screen, "conquistas-osk" | "osk");
-    let mut osk = Osk::new();
-    osk.begin(true);
-    let field = TextField::new("senha123", RA_FIELD_LIMIT, true);
-    let shown = field.display();
     cab.set_settings_panel(SettingsPanelInfo {
         title: tr!("settings", "configurações").to_string(),
         sections: section_names().iter().map(|s| s.to_string()).collect(),
@@ -1226,13 +836,9 @@ pub fn capture_preview(
     let controls = ControlsScreen::new();
     let view = View {
         sec,
-        sel: if preview_osk { RA_ROW_SENHA } else { 0 },
+        sel: 0,
         core_status: &CoreStatus::Idle,
         rename_status: None,
-        login_status: &LoginStatus::Idle,
-        ra_editing: preview_osk.then_some(RA_ROW_SENHA),
-        ra_draft: if preview_osk { &shown } else { "" },
-        osk: preview_osk.then(|| (&osk, &field, ra_field_title(RA_ROW_SENHA))),
         controls: Some((&controls, plat)),
     };
     cab.set_close_button(true);
@@ -1265,7 +871,6 @@ mod tests {
             SEC_JOGO,
             SEC_IMAGEM,
             SEC_ESTANTE,
-            SEC_CONQUISTAS,
             SEC_SISTEMA,
         ] {
             assert!(seen.contains(&want), "seção {want} inalcançável");
@@ -1273,13 +878,5 @@ mod tests {
         // LB é o inverso, com volta no início.
         assert_eq!(step_section(SEC_CONTROLES, false), n - 1);
         assert_eq!(step_section(step_section(SEC_JOGO, true), false), SEC_JOGO);
-    }
-
-    #[test]
-    fn every_ra_row_opens_the_text_editor_by_pad() {
-        // O campo de senha é o único mascarado.
-        let f = TextField::new("segredo", RA_FIELD_LIMIT, true);
-        assert_eq!(f.display(), "*******");
-        assert_eq!(row_count(SEC_CONQUISTAS), 5);
     }
 }

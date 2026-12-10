@@ -37,6 +37,55 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 - `dist/SixteeN-1.3.2-macos.dmg` (8 MB) saiu do repositório; `dist/` agora é
   ignorado — os pacotes vivem só nas Releases do GitHub.
 
+## [2.0.0-beta] - 2026-12-08
+
+### Alterado
+
+- **2.0: um arquivo `.sixt` por jogo.** O contêiner leva a ROM (sem
+  cabeçalho de copiadora, em zstd), a arte do cartucho, a capa, o logo, a
+  contracapa, o manual (PDF ou páginas em imagem) e o preset do emulador,
+  cada bloco conferido por CRC32. O app lê arte e manual direto de dentro
+  dele. Os saves continuam fora, em `saves/<jogo>/`. ROMs soltas em
+  `roms/`, com arte em `assets/`, continuam funcionando.
+
+### Adicionado
+
+- `sixt`: monta (`pack`), edita (`add`), lista (`list`), confere (`verify`)
+  e extrai (`extract`) arquivos `.sixt`. `sixt infos` grava no `.sixt` um
+  `infos.json` com ano, publisher, região, notas e tempos do HowLongToBeat
+  da tabela embutida.
+- Estante: jogo que ainda não é `.sixt` (ROM solta ou `.zip`) ganha o
+  botão "Criar .sixt" no painel. Ele monta o arquivo com as artes e o
+  manual de `assets/` e as infos da tabela embutida, em segundo plano;
+  a ROM solta vai para `backup-2.0/roms/` e a estante recarrega.
+- `migrar-2`: transforma a biblioteca da 1.x em `.sixt`. Sem argumentos só
+  mostra o plano; `--aplicar` migra. Nada é apagado — as ROMs soltas vão
+  para `backup-2.0/roms/`, e as artes e os manuais ficam em `assets/`.
+- Manual em imagens: além do PDF, `assets/manual/<nome da rom>/` pode ter
+  uma imagem por página (`001.jpg`, `002.jpg`...; JPEG, PNG ou BMP, em
+  ordem natural), ou uma imagem só (`<nome da rom>.jpg`). Aparece na aba
+  manual e abre no mesmo leitor do PDF, com a mesma navegação; só as
+  páginas pedidas são decodificadas.
+
+### Removido
+
+- RetroAchievements: a seção "conquistas" das configurações (login,
+  token, modo hardcore), o selo "RA ATIVADO" no queixo da TV, o aviso e o
+  som de conquista, o botão e o progresso de conquistas na estante e o
+  comando "Conquistas" no menu do jogo. Save states, cheats e run-ahead
+  não têm mais bloqueio de hardcore. As chaves `ra_*` de um
+  `sixteen.cfg` antigo são ignoradas, e a pasta `retroachievements/`
+  pode ser apagada.
+
+### Corrigido
+
+- Estante: as capas em alta resolução enchiam a tela aos poucos. Agora são
+  decodificadas em até 4 threads, as miniaturas ficam em cache em
+  `cache/art/` (refeito sozinho quando a arte muda) e as linhas logo acima
+  e abaixo da tela são carregadas antes da rolagem chegar nelas.
+- Painel: o tamanho do cartucho ("megs") de um `.zip` ou `.sixt` agora é
+  o da ROM, não o do arquivo inteiro.
+
 ## [1.9.0] - 2026-11-11
 
 ### Alterado

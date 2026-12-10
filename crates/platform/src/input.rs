@@ -125,7 +125,6 @@ pub enum UiEvent {
     /// in the card at once (a small window).
     ModalScrollUp,
     ModalScrollDown,
-    OpenAchievementsModal,
     /// Pause book: step the right page (the photo album) to an earlier/
     /// later print slot.
     NotePrev,

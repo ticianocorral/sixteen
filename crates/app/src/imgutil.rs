@@ -1,5 +1,5 @@
-//! Decode de imagem com teto: capas, artes, prints e badges vêm do disco
-//! (ou da rede, no caso dos badges do RA) e um PNG/JPEG de poucos MB pode
+//! Decode de imagem com teto: capas, artes e prints vêm do disco e um
+//! PNG/JPEG de poucos MB pode
 //! declarar dimensões gigantes — o `max_alloc` padrão do `image` deixa
 //! passar ~512 MB, o bastante para travar a estante e estourar a RAM do
 //! Steam Deck. Tudo que abre imagem de arquivo passa por aqui.
@@ -13,8 +13,6 @@ use image::{DynamicImage, ImageReader, ImageResult, Limits};
 /// o `max_alloc` em RGBA8 o pior caso fica em ~256 MB transitórios, e uma
 /// imagem de 16 bits por canal desse tamanho é recusada.
 pub const ART_MAX_SIDE: u32 = 8192;
-/// Lado máximo de um badge do RA (os de verdade têm 64×64).
-pub const BADGE_MAX_SIDE: u32 = 512;
 
 fn limits(max_side: u32) -> Limits {
     let mut l = Limits::default();
@@ -28,6 +26,10 @@ fn limits(max_side: u32) -> Limits {
 
 /// Abre `path` recusando imagens com algum lado acima de `max_side`.
 pub fn open_limited(path: &Path, max_side: u32) -> ImageResult<DynamicImage> {
+    // Arte de dentro de um `.sixt` (`x.sixt/box.png`): lê o bloco.
+    if crate::sixt_src::split(path).is_some() {
+        return decode_limited(&crate::sixt_src::read(path)?, max_side);
+    }
     let mut reader = ImageReader::open(path)?.with_guessed_format()?;
     reader.limits(limits(max_side));
     reader.decode()
@@ -64,18 +66,18 @@ mod tests {
 
     #[test]
     fn oversized_images_are_refused() {
-        assert!(fits(&png(64, 64), BADGE_MAX_SIDE));
-        assert!(!fits(&png(600, 10), BADGE_MAX_SIDE));
-        assert!(!fits(b"not an image", BADGE_MAX_SIDE));
+        assert!(fits(&png(64, 64), 512));
+        assert!(!fits(&png(600, 10), 512));
+        assert!(!fits(b"not an image", 512));
 
         let dir = std::env::temp_dir().join(format!("sixteen-img-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let big = dir.join("big.png");
         std::fs::write(&big, png(600, 10)).unwrap();
-        assert!(open_limited(&big, BADGE_MAX_SIDE).is_err());
+        assert!(open_limited(&big, 512).is_err());
         assert!(open_limited(&big, ART_MAX_SIDE).is_ok());
-        assert!(decode_limited(&png(600, 10), BADGE_MAX_SIDE).is_err());
-        assert!(decode_limited(&png(64, 64), BADGE_MAX_SIDE).is_ok());
+        assert!(decode_limited(&png(600, 10), 512).is_err());
+        assert!(decode_limited(&png(64, 64), 512).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
