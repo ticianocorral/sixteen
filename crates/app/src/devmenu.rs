@@ -18,13 +18,17 @@ use sixteen_platform::tr;
 
 use crate::dirs;
 
+/// O nome de arquivo da ROM de exemplo (o título que saves/notas usam).
+pub const DEMO_ROM_NAME: &str = "SixteeN Demo Cart.sfc";
+
+/// A ROM de exemplo em si — sintética, nossa. Também é o que o
+/// `sixteen --smoke` carrega (ver [`crate::smoke`]).
+pub const DEMO_ROM: &[u8] = include_bytes!("../assets/example/roms/SixteeN Demo Cart.sfc");
+
 /// O pacote de exemplo embutido: `(caminho relativo à raiz do app, bytes)`.
 /// Gerado por `scripts/gen_example_assets.py` — arte, ROM e manual nossos.
 const EXAMPLE_FILES: &[(&str, &[u8])] = &[
-    (
-        "roms/SixteeN Demo Cart.sfc",
-        include_bytes!("../assets/example/roms/SixteeN Demo Cart.sfc"),
-    ),
+    ("roms/SixteeN Demo Cart.sfc", DEMO_ROM),
     (
         "assets/cover/SixteeN Demo Cart.png",
         include_bytes!("../assets/example/assets/cover/SixteeN Demo Cart.png"),

@@ -33,22 +33,6 @@ const NOTE_CHAR_LIMIT: usize = 240;
 pub(crate) const OFF_STATIC_LEVEL: f32 = 0.12;
 
 /// Why the run-loop returned.
-/// How long an unlock notification stays up (plan fase 4).
-const OSD_UNLOCK_TTL: Duration = Duration::from_secs(6);
-
-/// Stable image id for a badge name — distinct namespace from the art
-/// hashes (their ids are sha1-derived u64s; this flips a high bit).
-fn osd_badge_id(badge: &str) -> u64 {
-    // FNV-1a: stable, dependency-free, distinct namespace from the art ids
-    // (which are sha1-derived; this flips the top bit).
-    let mut v: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in badge.as_bytes() {
-        v ^= *b as u64;
-        v = v.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    v | 0x8000_0000_0000_0000
-}
-
 pub enum GameExit {
     /// Ejected — the caller should show the idle/root screen again (not the
     /// shelf directly). Carries the signal-off static level the screen
@@ -168,23 +152,23 @@ pub(crate) fn sanitize_dir_name(title: &str) -> String {
     }
 }
 
-/// `save_dir/<game title>/` — one folder per game, named for a human
-/// browsing it rather than the ROM hash (plan revision — mirrors
-/// `note_dir`: readability over rename-proofing nobody asked for here).
-fn game_dir(save_dir: &Path, title: &str) -> PathBuf {
-    save_dir.join(sanitize_dir_name(title))
+/// A pasta de save do jogo: `save_dir/<título>/` — uma pasta por jogo com o
+/// nome legível, não o hash. Vale para `.sixt` também: o contêiner é só
+/// leitura e os saves ficam fora dele.
+pub fn game_save_dir(save_dir: &Path, rom_path: &Path) -> PathBuf {
+    save_dir.join(sanitize_dir_name(&rom_title(rom_path)))
 }
 
-/// `save_dir/<title>/<slot>.state` — plain slot number, no hash prefix
+/// `<pasta de save>/<slot>.state` — plain slot number, no hash prefix
 /// (plan revision).
-fn state_file(save_dir: &Path, title: &str, slot: u8) -> PathBuf {
-    game_dir(save_dir, title).join(format!("{slot}.state"))
+fn state_file(dir: &Path, slot: u8) -> PathBuf {
+    dir.join(format!("{slot}.state"))
 }
 
-/// `save_dir/<title>/sram.srm` — battery SRAM, one file per game (plan
+/// `<pasta de save>/sram.srm` — battery SRAM, one file per game (plan
 /// revision — used to be `<hash>.srm` directly under `save_dir`).
-fn sram_file(save_dir: &Path, title: &str) -> PathBuf {
-    game_dir(save_dir, title).join("sram.srm")
+fn sram_file(dir: &Path) -> PathBuf {
+    dir.join("sram.srm")
 }
 
 /// Lê a SRAM do disco: `Ok(None)` quando ainda não existe (jogo novo);
@@ -205,36 +189,32 @@ fn sram_aside_path(sram: &Path) -> PathBuf {
     sram.with_file_name("sram-sessao-sem-leitura.srm")
 }
 
-/// `save_dir/<title>/cheats.txt` — plain text either way, so the extension
+/// `<pasta de save>/cheats.txt` — plain text either way, so the extension
 /// might as well say so (plan revision — used to be `<hash>.cheats`).
-fn cheat_state_path(save_dir: &Path, title: &str) -> PathBuf {
-    game_dir(save_dir, title).join("cheats.txt")
+fn cheat_state_path(dir: &Path) -> PathBuf {
+    dir.join("cheats.txt")
 }
 
-/// `save_dir/<title>/playtime.txt` — total seconds ever spent powered on,
+/// `<pasta de save>/playtime.txt` — total seconds ever spent powered on,
 /// plain text like `cheats.txt` (plan revision: "mostrar tempo total de
 /// jogo do game").
-fn playtime_path(save_dir: &Path, title: &str) -> PathBuf {
-    game_dir(save_dir, title).join("playtime.txt")
+fn playtime_path(dir: &Path) -> PathBuf {
+    dir.join("playtime.txt")
 }
 
-/// The per-game folder name `run_game` itself uses — the ROM's file stem,
-/// not the shelf's `CatalogEntry::title()` (which prefers a No-Intro/
-/// internal name when one exists). Exposed so the shelf can read
-/// `total_playtime_secs` for the exact folder a session actually wrote to,
-/// instead of guessing at a name that might not match.
+/// O nome do jogo que `run_game` usa para notas e saves — o nome do
+/// arquivo (`.sfc`, `.zip` ou `.sixt`) sem extensão; não o
+/// `CatalogEntry::title()` da estante (que prefere No-Intro/nome interno).
 pub fn rom_title(rom_path: &Path) -> String {
-    rom_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "???".to_string())
+    sixteen_domain::library::game_name(rom_path)
 }
 
 /// Total time this game has spent powered on, across every session ever
 /// played — `0` for a game never played (no file yet) or a corrupt one
-/// (never worth failing the panel over one bad number).
-pub fn total_playtime_secs(save_dir: &Path, title: &str) -> u64 {
-    fs::read_to_string(playtime_path(save_dir, title))
+/// (never worth failing the panel over one bad number). `dir` é a pasta de
+/// save do jogo ([`game_save_dir`]).
+pub fn total_playtime_secs(dir: &Path) -> u64 {
+    fs::read_to_string(playtime_path(dir))
         .ok()
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(0)
@@ -243,23 +223,23 @@ pub fn total_playtime_secs(save_dir: &Path, title: &str) -> u64 {
 /// Add this session's powered-on seconds to the running total and save it
 /// back — best-effort, same as the other per-game sidecars; a `0` (the
 /// console was never turned on this session) skips the write entirely.
-fn add_playtime(save_dir: &Path, title: &str, secs: u64) {
+fn add_playtime(dir: &Path, secs: u64) {
     if secs == 0 {
         return;
     }
-    let total = total_playtime_secs(save_dir, title) + secs;
-    let _ = fs::create_dir_all(game_dir(save_dir, title));
-    let _ = write_atomic(&playtime_path(save_dir, title), total.to_string());
+    let total = total_playtime_secs(dir) + secs;
+    let _ = fs::create_dir_all(dir);
+    let _ = write_atomic(&playtime_path(dir), total.to_string());
 }
 
 /// Rows for the "Salvar" modal (plan revision — replaces the old slot
 /// cycler): one per save-state slot, always clickable (saving overwrites
 /// whatever was there), labelled "(vazio)" for slots with nothing in them
 /// yet purely as information.
-fn save_slot_rows(save_dir: &Path, title: &str) -> Vec<(String, bool)> {
+fn save_slot_rows(dir: &Path) -> Vec<(String, bool)> {
     (0..SLOTS)
         .map(|s| {
-            let filled = state_file(save_dir, title, s).exists();
+            let filled = state_file(dir, s).exists();
             let label = if filled {
                 format!("Slot {s}")
             } else {
@@ -272,10 +252,10 @@ fn save_slot_rows(save_dir: &Path, title: &str) -> Vec<(String, bool)> {
 
 /// Rows for the "Carregar" modal, mirroring `save_slot_rows` — an empty
 /// slot is disabled instead of just noted, since there's nothing to load.
-fn load_slot_rows(save_dir: &Path, title: &str) -> Vec<(String, bool)> {
+fn load_slot_rows(dir: &Path) -> Vec<(String, bool)> {
     (0..SLOTS)
         .map(|s| {
-            let filled = state_file(save_dir, title, s).exists();
+            let filled = state_file(dir, s).exists();
             let label = if filled {
                 format!("Slot {s}")
             } else {
@@ -420,7 +400,6 @@ fn reset_pressed(flash: &HashMap<PanelButton, Instant>) -> bool {
 /// picked in the Cheat Genius at power-on.
 fn command_rows(
     flash: &HashMap<PanelButton, Instant>,
-    has_achievements: bool,
     all_slots_pinned: bool,
 ) -> Vec<(PanelButton, String)> {
     let label = |b: PanelButton, base: &str| -> String {
@@ -431,12 +410,6 @@ fn command_rows(
         }
     };
     let mut rows = vec![(PanelButton::Notebook, tr!("Notes", "Anotações").to_string())];
-    if has_achievements {
-        rows.push((
-            PanelButton::Achievements,
-            tr!("Achievements", "Conquistas").to_string(),
-        ));
-    }
     rows.push((
         PanelButton::PrintScreen,
         if all_slots_pinned {
@@ -1035,8 +1008,7 @@ impl NoteEdit {
     }
 }
 
-/// A save/load-state or print slot picker, or the achievements list (plan
-/// revision) — mutually exclusive with `paused` (the notebook has no
+/// A save/load-state or print slot picker (plan revision) — mutually exclusive with `paused` (the notebook has no
 /// slot-picking or cheats of its own any more) and gates gameplay stepping
 /// the same way `paused` does, so the frozen frame behind the dialog doesn't
 /// keep moving while a choice is pending.
@@ -1048,9 +1020,6 @@ enum Modal {
     /// Picking which of the 15 note slots to save the just-grabbed print
     /// into — see `runner::print_capture`.
     PrintSlot,
-    /// The achievements list (plan: `docs/plano-retroachievements.md`,
-    /// fase 4) — read-only rows with the earned state; a pick just closes.
-    Achievements,
     /// O "Menu do jogo" aberto pelo acorde Select+Start do gamepad — as
     /// linhas estão em `menu_acts` (ver `game_menu_rows`).
     GameMenu,
@@ -1065,7 +1034,6 @@ enum MenuAct {
     Load,
     Print,
     Notes,
-    Achievements,
     Reset,
     Power,
     Eject,
@@ -1075,7 +1043,7 @@ enum MenuAct {
 /// As linhas do Menu do jogo para o estado atual: ligado, desligado (Ligar
 /// no lugar de Desligar) e com o adaptador do Cheat Genius no ar (só
 /// Desligar/Ejetar/Sair valem lá — o mesmo filtro dos cliques).
-fn game_menu_rows(powered: bool, genius: bool, has_ra: bool) -> Vec<(MenuAct, String)> {
+fn game_menu_rows(powered: bool, genius: bool) -> Vec<(MenuAct, String)> {
     let mut v = vec![(MenuAct::Continue, tr!("Resume", "Continuar").to_string())];
     if powered && !genius {
         v.push((
@@ -1088,12 +1056,6 @@ fn game_menu_rows(powered: bool, genius: bool, has_ra: bool) -> Vec<(MenuAct, St
         ));
         v.push((MenuAct::Print, tr!("Screenshot", "Print").to_string()));
         v.push((MenuAct::Notes, tr!("Notes", "Anotações").to_string()));
-        if has_ra {
-            v.push((
-                MenuAct::Achievements,
-                tr!("Achievements", "Conquistas").to_string(),
-            ));
-        }
         v.push((MenuAct::Reset, "Reset".to_string()));
     }
     v.push((
@@ -1122,7 +1084,6 @@ fn menu_act_events(act: MenuAct, powered: bool) -> Vec<UiEvent> {
         MenuAct::Load => vec![UiEvent::OpenLoadModal],
         MenuAct::Print => vec![UiEvent::OpenPrintModal],
         MenuAct::Notes => vec![UiEvent::TogglePause],
-        MenuAct::Achievements => vec![UiEvent::OpenAchievementsModal],
         MenuAct::Reset => vec![UiEvent::Reset],
         MenuAct::Power => vec![UiEvent::Quit],
         MenuAct::Eject if powered => vec![UiEvent::Quit, UiEvent::Eject],
@@ -1431,11 +1392,11 @@ fn preview_modal(
     match kind {
         "save" => cab.set_modal(
             tr!("Save state", "Salvar estado"),
-            &save_slot_rows(&spec.save_dir, title),
+            &save_slot_rows(&game_save_dir(&spec.save_dir, &spec.rom)),
         ),
         "load" => cab.set_modal(
             tr!("Load state", "Carregar estado"),
-            &load_slot_rows(&spec.save_dir, title),
+            &load_slot_rows(&game_save_dir(&spec.save_dir, &spec.rom)),
         ),
         "print" => cab.set_modal(
             tr!("Where to save the screenshot?", "Onde salvar o print?"),
@@ -1458,7 +1419,7 @@ fn preview_modal(
         // O Menu do jogo (acorde Select+Start) com o destaque do pad na 3a
         // linha, e o modal de print (2 colunas) com o destaque na 10a.
         "menu" => {
-            let rows: Vec<(String, bool)> = game_menu_rows(true, false, true)
+            let rows: Vec<(String, bool)> = game_menu_rows(true, false)
                 .into_iter()
                 .map(|(_, l)| (l, true))
                 .collect();
@@ -1523,49 +1484,6 @@ pub(crate) fn queue_game_audio(
     audio.queue(vol_buf);
 }
 
-/// Badges decodificados fora do laço do jogo: (id da imagem, (w, h, rgba)).
-type BadgeTx = std::sync::mpsc::Sender<(u64, (u32, u32, Vec<u8>))>;
-
-/// Uma conquista desbloqueada na TV: o "plim", o badge (do cache, ou
-/// baixado na hora se o prefetch ainda não trouxe) e o aviso no queixo.
-fn notify_unlock(cab: &mut Cabinet, unlock: &crate::ra::Unlock, badges: &BadgeTx) {
-    // O "plim" da conquista (plan revision: "coloque uma
-    // notificação sonora ao ganhar uma conquista") — sobre o
-    // áudio do jogo, pelo stream de foley.
-    crate::sfx::play(cab, crate::sfx::Sfx::Achievement);
-    // O badge: do cache em disco ou baixado — numa thread, nunca no laço
-    // do jogo (o download segurava o frame por centenas de ms). O aviso
-    // sai na hora; a imagem entra no queixo quando chegar (o laço drena
-    // `BadgeRx` a cada frame).
-    let badge = unlock.badge.clone();
-    if !badge.is_empty() {
-        let tx = badges.clone();
-        std::thread::spawn(move || {
-            let path = crate::ra::badge_path(&badge).or_else(|| crate::ra::download_badge(&badge));
-            if let Some(img) = path.and_then(|p| decode_art(&p, 512).ok()) {
-                let _ = tx.send((osd_badge_id(&badge), img));
-            }
-        });
-    }
-    cab.push_osd(
-        &[
-            tr!("ACHIEVEMENT UNLOCKED", "CONQUISTA DESBLOQUEADA"),
-            &unlock.title,
-            &tr!(
-                format!("+{} points", unlock.points),
-                format!("+{} pontos", unlock.points)
-            ),
-            if unlock.hardcore {
-                tr!("hardcore mode", "modo hardcore")
-            } else {
-                tr!("softcore mode", "modo softcore")
-            },
-        ],
-        Some(osd_badge_id(&unlock.badge)),
-        OSD_UNLOCK_TTL,
-    );
-}
-
 /// Load the core + ROM and run until the player leaves, drawing into `cab` (the
 /// one persistent window). `plat` and `cab` both outlive the call so `sixteen`
 /// can reuse them for the next screen.
@@ -1609,8 +1527,9 @@ pub fn run_game(
     // notes already are (plan revision — used to be a flat file per kind,
     // keyed by ROM hash: unreadable next to a folder a player might actually
     // open, and the hash bought rename-proofing nobody asked for here).
-    fs::create_dir_all(game_dir(&spec.save_dir, &title)).ok();
-    let mut sram_path = sram_file(&spec.save_dir, &title);
+    let save_game_dir = game_save_dir(&spec.save_dir, &spec.rom);
+    fs::create_dir_all(&save_game_dir).ok();
+    let mut sram_path = sram_file(&save_game_dir);
     // Note slot (fixed 1..=15, not save-state's 0..=9) — which of the 15
     // the notebook's right page shows; Prev/Next move it while paused
     // there, and picking a print's destination in the Printscreen modal
@@ -1727,26 +1646,16 @@ pub fn run_game(
     // the database lines up with it. Choosing them happens in the Cheat
     // Genius at power-on; the side panel only counts the ones on.
     let cheat_defs = sixteen_domain::cheats_for_title(&title);
-    let cheat_path = cheat_state_path(&spec.save_dir, &title);
+    let cheat_path = cheat_state_path(&save_game_dir);
     let mut cheat_state = load_cheat_state(&cheat_path, cheat_defs.len());
-    // RetroAchievements hardcore (plan fase 3): cheats stay off entirely.
-    // A sessão exige a conta conectada (token Connect): sem ela não há
-    // lógica de conquista para ativar nem envio para o servidor.
-    let ra_on = !cfg.ra_user.is_empty() && cfg.ra_connect.is_some();
-    let ra_hardcore_active = ra_on && cfg.ra_hardcore;
-    if ra_hardcore_active && !cheat_defs.is_empty() {
-        log::info!("ra hardcore: cheats disabled for this session");
-        cheat_state = vec![false; cheat_defs.len()];
-    }
     // Cheat Genius: a ROM do adaptador roda no power-on e decide o que liga
-    // — é o único jeito de usar cheats. Fora no hardcore do RA (nada a
-    // escolher) e na captura headless (sem controle; aí o jogo roda sem
-    // cheats).
+    // — é o único jeito de usar cheats. Fora na captura headless (sem
+    // controle; aí o jogo roda sem cheats).
     // `SIXTEEN_DEBUG_GENIUS=1` (dev): com `--shot` arma o Genius já ligado,
     // para capturar a tela dele pelo mesmo caminho do jogo.
     let debug_genius = std::env::var_os("SIXTEEN_DEBUG_GENIUS").is_some();
-    let genius_on = !ra_hardcore_active && (spec.shot.is_none() || debug_genius);
-    let custom_path = game_dir(&spec.save_dir, &title).join("custom_cheats.txt");
+    let genius_on = spec.shot.is_none() || debug_genius;
+    let custom_path = save_game_dir.join("custom_cheats.txt");
     let mut customs: Vec<crate::genius::Custom> = if genius_on {
         fs::read_to_string(&custom_path)
             .map(|t| crate::genius::parse_customs(&t))
@@ -1758,51 +1667,6 @@ pub fn run_game(
     // --- side panel: logo, cartridge art, command legend, session timer
     // (plan §3.2) — cartridge art is new (plan revision): a second, optional
     // image alongside the logo, same local-file convention.
-    // RetroAchievements session (plan: `docs/plano-retroachievements.md`,
-    // fase 3) — armed only when the account is configured; identification
-    // and cache reads happen here, on cart insert.
-    let mut ra_session = if ra_on {
-        match crate::ra::Active::start(
-            &spec.rom,
-            &cfg.ra_user,
-            cfg.ra_connect.as_deref().unwrap_or(""),
-            cfg.ra_hardcore,
-        ) {
-            Ok(Some(a)) => {
-                log::info!(
-                    "ra: {} — {} conquista(s), hardcore {}",
-                    a.game_title,
-                    a.achievements().len(),
-                    if a.hardcore { "on" } else { "off" }
-                );
-                Some(a)
-            }
-            Ok(None) => None,
-            Err(e) => {
-                log::info!("ra: {e}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-    let ra_hardcore_active = ra_session.as_ref().is_some_and(|a| a.hardcore);
-    // Earned do servidor para a sessão (uma rede só na primeira vez — o
-    // disco cacheia por game id): conquistas ganhas fora deste app entram
-    // no set da sessão quando o worker chega, e a modal in-game as marca.
-    let mut ra_earned_worker = match (&ra_session, ra_on) {
-        (Some(a), true) => Some(crate::ra::fetch_game_earned_worker(
-            &cfg.ra_user,
-            &cfg.ra_token,
-            &a.hash,
-        )),
-        _ => None,
-    };
-    // Os badges do set em cache antes da primeira notificação (worker) — o
-    // bloco "CONQUISTA DESBLOQUEADA" sai com a imagem de primeira.
-    if ra_session.is_some() {
-        crate::ra::prefetch_badges(&spec.rom);
-    }
 
     // "Done!" flash for otherwise-silent actions (Nota/Salvar/Carregar) —
     // see `flashed`/`FLASH_DURATION`.
@@ -1810,7 +1674,7 @@ pub fn run_game(
     // The command legend's last drawn signature (a "(feito!)" flash active?
     // all print slots pinned?) — `None` forces the first frame to draw it.
     let mut prev_sig: Option<(bool, bool)> = None;
-    let commands = command_rows(&flash, ra_session.is_some(), all_slots_pinned(&notes_meta));
+    let commands = command_rows(&flash, all_slots_pinned(&notes_meta));
     let decode_panel_art = |path: &Option<PathBuf>, kind: &str| {
         path.as_ref().and_then(|p| match decode_art(p, 640) {
             Ok(img) => Some(img),
@@ -1939,7 +1803,6 @@ pub fn run_game(
     let mut next = Instant::now();
     let mut frames: u32 = 0;
     let mut fps_meter = FpsMeter::new();
-    let (badge_tx, badge_rx): (BadgeTx, _) = std::sync::mpsc::channel();
     let mut last_dims = (0u32, 0u32);
     // Don't let the audio queue run more than ~0.15 s ahead (latency creep).
     let audio_cap = (av.sample_rate / 6.0) as usize;
@@ -1974,7 +1837,7 @@ pub fn run_game(
     let mut session = SessionClock::new(powered);
     // Mau contato do cartucho (opcional): o encaixe é sorteado agora; um
     // encaixe ruim faz o próximo Power cair numa `FaultRun` em vez do jogo.
-    // Durante a falha `powered` segue falso (nada de save, notas, RA ou
+    // Durante a falha `powered` segue falso (nada de save, notas ou
     // tempo de jogo) — só o painel mostra o console ligado.
     let mut contact = crate::contato::Contact::inserted(cfg.bad_contact, spec.shot.is_none());
     let mut fault: Option<crate::contato::FaultRun> = None;
@@ -2238,9 +2101,6 @@ pub fn run_game(
                             PanelButton::Eject => Some(UiEvent::Eject),
                             PanelButton::Reset => Some(UiEvent::Reset),
                             PanelButton::Notebook => Some(UiEvent::TogglePause),
-                            PanelButton::Achievements => Some(UiEvent::OpenAchievementsModal),
-                            // The shelf's own list button is shelf-side.
-                            PanelButton::ShelfAchievements => None,
                             PanelButton::PrintScreen => Some(UiEvent::OpenPrintModal),
                             PanelButton::SaveState => Some(UiEvent::OpenSaveModal),
                             PanelButton::LoadState => Some(UiEvent::OpenLoadModal),
@@ -2352,7 +2212,7 @@ pub fn run_game(
             swallow_menu_btns = out.swallow;
             if out.fire {
                 // Abre o Menu do jogo (acorde Select+Start segurado).
-                let rows = game_menu_rows(powered, genius_run.is_some(), ra_session.is_some());
+                let rows = game_menu_rows(powered, genius_run.is_some());
                 menu_acts = rows.iter().map(|(a, _)| *a).collect();
                 let labels: Vec<(String, bool)> =
                     rows.into_iter().map(|(_, l)| (l, true)).collect();
@@ -2430,12 +2290,6 @@ pub fn run_game(
                         session.start();
                         cab.set_powered(true);
                         cab.flash_ch3(CH3_FLASH);
-                        // Console power-on re-arms the RA hit counts (plan
-                        // fase 5) — earned stays authoritative locally, and
-                        // the server deduplicates.
-                        if let Some(ra) = &mut ra_session {
-                            ra.reset();
-                        }
                         log::info!("power on — resuming");
                         if genius_boot {
                             genius_boot = false;
@@ -2481,17 +2335,11 @@ pub fn run_game(
                                 log::info!("reinserted after blowing (clean {clean:.2})");
                             }
                             crate::contato::RitualExit::Shelf => {
-                                if let Some(ra) = &mut ra_session {
-                                    ra.save_progress();
-                                }
                                 break 'run GameExit::Ejected { static_level };
                             }
                             crate::contato::RitualExit::Quit => break 'run GameExit::Quit,
                         }
                     } else {
-                        if let Some(ra) = &mut ra_session {
-                            ra.save_progress();
-                        }
                         if has_cartridge_art {
                             cartridge_eject_animation(plat, cab);
                         }
@@ -2626,69 +2474,17 @@ pub fn run_game(
                     log::info!("text slot {text_slot}: deleted");
                 }
                 UiEvent::OpenSaveModal if powered => {
-                    if ra_hardcore_active {
-                        cab.push_osd(
-                            &[
-                                tr!("HARDCORE MODE", "MODO HARDCORE"),
-                                tr!("savestates blocked", "savestates bloqueados"),
-                            ],
-                            None,
-                            Duration::from_secs(3),
-                        );
-                        continue;
-                    }
                     modal = Modal::SaveSlot;
                     cab.set_modal(
                         tr!("Save state", "Salvar estado"),
-                        &save_slot_rows(&spec.save_dir, &title),
+                        &save_slot_rows(&save_game_dir),
                     );
                 }
                 UiEvent::OpenLoadModal if powered => {
-                    if ra_hardcore_active {
-                        cab.push_osd(
-                            &[
-                                tr!("HARDCORE MODE", "MODO HARDCORE"),
-                                tr!("loadstates blocked", "loadstates bloqueados"),
-                            ],
-                            None,
-                            Duration::from_secs(3),
-                        );
-                        continue;
-                    }
                     modal = Modal::LoadSlot;
                     cab.set_modal(
                         tr!("Load state", "Carregar estado"),
-                        &load_slot_rows(&spec.save_dir, &title),
-                    );
-                }
-                UiEvent::OpenAchievementsModal if powered => {
-                    let Some(ra) = &ra_session else { continue };
-                    let (total, earned) = ra.earned_snapshot();
-                    // Cada linha diz o modo do ganho: [HC] hardcore,
-                    // [SC] softcore, [ ] não ganha (plan revision: "como
-                    // sei qual tipo ganhei ou já tenho?").
-                    let rows: Vec<(String, bool)> = ra
-                        .achievements()
-                        .iter()
-                        .map(|a| {
-                            let modo = match earned.get(&a.id) {
-                                Some(true) => " [HC]",
-                                Some(false) => " [SC]",
-                                None => "",
-                            };
-                            (
-                                format!("{} ({} pts){}", a.title, a.points, modo),
-                                earned.contains_key(&a.id),
-                            )
-                        })
-                        .collect();
-                    modal = Modal::Achievements;
-                    cab.set_modal(
-                        &tr!(
-                            format!("Achievements {}/{}", earned.len(), total),
-                            format!("Conquistas {}/{}", earned.len(), total)
-                        ),
-                        &rows,
+                        &load_slot_rows(&save_game_dir),
                     );
                 }
                 UiEvent::OpenPrintModal if powered => {
@@ -2704,9 +2500,9 @@ pub fn run_game(
                 UiEvent::ModalPick(i) => match modal {
                     // Save/load/print never have more than 15 rows — safe
                     // to narrow back to `u8` (`ModalPick` is `u16` only
-                    // because the achievements list can be longer).
+                    // because the game menu shares the modal).
                     Modal::SaveSlot => {
-                        let path = state_file(&spec.save_dir, &title, i as u8);
+                        let path = state_file(&save_game_dir, i as u8);
                         match core.save_state() {
                             Some(s) => match write_atomic(&path, &s) {
                                 Ok(_) => {
@@ -2736,7 +2532,7 @@ pub fn run_game(
                         }
                     }
                     Modal::LoadSlot => {
-                        let path = state_file(&spec.save_dir, &title, i as u8);
+                        let path = state_file(&save_game_dir, i as u8);
                         match fs::read(&path) {
                             Ok(s) if core.load_state(&s) => {
                                 log::info!("slot {i}: loaded");
@@ -2777,12 +2573,6 @@ pub fn run_game(
                             plat.start_text_input(cab);
                         }
                     }
-                    // Read-only list (plan fase 4): a pick closes, nothing
-                    // toggles.
-                    Modal::Achievements => {
-                        modal = Modal::None;
-                        cab.clear_modal();
-                    }
                     Modal::GameMenu => {
                         let act = menu_acts.get(i as usize).copied();
                         modal = Modal::None;
@@ -2811,7 +2601,6 @@ pub fn run_game(
                 UiEvent::TogglePause
                 | UiEvent::OpenSaveModal
                 | UiEvent::OpenLoadModal
-                | UiEvent::OpenAchievementsModal
                 | UiEvent::OpenPrintModal
                 | UiEvent::ModalScrollUp
                 | UiEvent::ModalScrollDown
@@ -2834,7 +2623,7 @@ pub fn run_game(
         let all_pinned = all_slots_pinned(&notes_meta);
         let sig = (flashing_now, all_pinned);
         if Some(sig) != prev_sig {
-            cab.set_commands(&command_rows(&flash, ra_session.is_some(), all_pinned));
+            cab.set_commands(&command_rows(&flash, all_pinned));
             prev_sig = Some(sig);
         }
         cab.set_reset_pressed(reset_pressed(&flash));
@@ -2937,48 +2726,6 @@ pub fn run_game(
             }
             if audio.queued_frames() < audio_cap {
                 queue_game_audio(&audio, cab, core.audio(), &mut vol_buf, &mut rf_audio);
-            }
-
-            // Earned do servidor chegando: une no set da sessão (memória e
-            // disco) — a modal de conquistas passa a marcar o que foi
-            // ganho fora deste app, e nunca re-submete.
-            if let Some(rx) = &ra_earned_worker {
-                match rx.try_recv() {
-                    Ok((_, Some(ids))) => {
-                        if let Some(ra) = &mut ra_session {
-                            ra.absorb_earned(&ids);
-                        }
-                        ra_earned_worker = None;
-                    }
-                    Ok((_, None)) => ra_earned_worker = None,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => ra_earned_worker = None,
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                }
-            }
-
-            for (id, (w, h, rgba)) in badge_rx.try_iter() {
-                cab.set_image(id, w, h, &rgba);
-            }
-
-            // RA evaluation (plan fase 3) — the real frame's RAM, before any
-            // speculative run-ahead frames mutate the state further.
-            if let (true, Some(ra)) = (powered && genius_run.is_none(), &mut ra_session) {
-                let mut unlocks = Vec::new();
-                core.with_memory(sixteen_emulation::MEMORY_SYSTEM_RAM, |ram| {
-                    unlocks = ra.tick(ram);
-                });
-                for unlock in unlocks {
-                    log::info!(
-                        "ra: CONQUISTA DESBLOQUEADA — {} (+{} pts)",
-                        unlock.title,
-                        unlock.points
-                    );
-                    ra_session
-                        .as_ref()
-                        .expect("checked above")
-                        .submit_unlock(&unlock);
-                    notify_unlock(cab, &unlock, &badge_tx);
-                }
             }
 
             if let Some(frame) = core.take_frame() {
@@ -3099,11 +2846,8 @@ pub fn run_game(
 
     // Fecha o trecho ligado que ainda corria (saiu com o console ligado,
     // ex.: janela fechada) e soma ao total de todos os tempos.
-    add_playtime(&spec.save_dir, &title, session.stop().as_secs());
+    add_playtime(&save_game_dir, session.stop().as_secs());
 
-    if let Some(ra) = &mut ra_session {
-        ra.save_progress();
-    }
     log::info!("game loop done");
     Ok(exit)
 }
@@ -3114,18 +2858,13 @@ mod tests {
     fn game_menu_rows_follow_the_console_state() {
         use super::{game_menu_rows, menu_act_events, MenuAct};
         use sixteen_platform::UiEvent;
-        let acts = |p, g, r| -> Vec<MenuAct> {
-            game_menu_rows(p, g, r)
-                .into_iter()
-                .map(|(a, _)| a)
-                .collect()
-        };
-        let on = acts(true, false, false);
+        let acts =
+            |p, g| -> Vec<MenuAct> { game_menu_rows(p, g).into_iter().map(|(a, _)| a).collect() };
+        let on = acts(true, false);
         assert_eq!(on.first(), Some(&MenuAct::Continue));
-        assert!(on.contains(&MenuAct::Notes) && !on.contains(&MenuAct::Achievements));
-        assert!(acts(true, false, true).contains(&MenuAct::Achievements));
+        assert!(on.contains(&MenuAct::Notes));
         // Desligado ou com o Genius no ar: só Continuar/Ligar/Ejetar/Sair.
-        for v in [acts(false, false, true), acts(true, true, true)] {
+        for v in [acts(false, false), acts(true, true)] {
             assert!(!v.contains(&MenuAct::Save) && !v.contains(&MenuAct::Reset));
             assert!(v.contains(&MenuAct::Power) && v.contains(&MenuAct::Eject));
         }
@@ -3164,7 +2903,7 @@ mod tests {
     }
 
     use super::{
-        add_playtime, cheat_state_path, delete_text_slot, frame_to_rgb8, game_dir,
+        add_playtime, cheat_state_path, delete_text_slot, frame_to_rgb8, game_save_dir,
         legacy_note_text_path, load_cheat_state, migrate_legacy_text_notes, note_dir,
         note_slot_path, note_text_slot_path, read_text_slot, rom_title, save_cheat_state,
         save_note_image, save_text_slot, sram_file, state_file, total_playtime_secs, EmuFrame,
@@ -3197,13 +2936,14 @@ mod tests {
     #[test]
     fn playtime_accumulates_across_sessions() {
         let dir = scratch_dir("playtime");
-        assert_eq!(total_playtime_secs(&dir, "Game"), 0);
+        let game = dir.join("Game");
+        assert_eq!(total_playtime_secs(&game), 0);
 
-        add_playtime(&dir, "Game", 90);
-        assert_eq!(total_playtime_secs(&dir, "Game"), 90);
+        add_playtime(&game, 90);
+        assert_eq!(total_playtime_secs(&game), 90);
 
-        add_playtime(&dir, "Game", 30);
-        assert_eq!(total_playtime_secs(&dir, "Game"), 120);
+        add_playtime(&game, 30);
+        assert_eq!(total_playtime_secs(&game), 120);
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -3211,16 +2951,25 @@ mod tests {
     #[test]
     fn playtime_zero_seconds_skips_the_write() {
         let dir = scratch_dir("playtime-zero");
-        add_playtime(&dir, "Game", 0);
-        assert!(!game_dir(&dir, "Game").join("playtime.txt").exists());
+        add_playtime(&dir.join("Game"), 0);
+        assert!(!dir.join("Game").join("playtime.txt").exists());
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn rom_title_is_the_file_stem() {
+    fn rom_title_and_saves_come_from_the_file_name() {
+        use std::path::Path;
         assert_eq!(
-            rom_title(std::path::Path::new("/roms/Super Mario World (USA).sfc")),
+            rom_title(Path::new("/roms/Super Mario World (USA).sfc")),
             "Super Mario World (USA)"
+        );
+        // .sixt: mesmo nome, saves fora do contêiner.
+        assert_eq!(
+            game_save_dir(
+                Path::new("/data/saves"),
+                Path::new("/data/roms/Aladdin (USA).sixt")
+            ),
+            Path::new("/data/saves/Aladdin (USA)")
         );
     }
 
@@ -3370,30 +3119,22 @@ mod tests {
     #[test]
     fn save_paths_are_grouped_by_game_with_plain_names() {
         let dir = scratch_dir("saves-layout");
-        let title = "Aladdin";
+        let game = game_save_dir(&dir, std::path::Path::new("/roms/Aladdin.sfc"));
 
         // All under saves_dir/<title>/, not a flat file per kind at the
         // root — same folder-per-game shape as notes.
-        assert_eq!(
-            state_file(&dir, title, 3),
-            game_dir(&dir, title).join("3.state")
-        );
-        assert_eq!(
-            sram_file(&dir, title),
-            game_dir(&dir, title).join("sram.srm")
-        );
-        assert_eq!(
-            cheat_state_path(&dir, title),
-            game_dir(&dir, title).join("cheats.txt")
-        );
+        assert_eq!(game, dir.join("Aladdin"));
+        assert_eq!(state_file(&game, 3), game.join("3.state"));
+        assert_eq!(sram_file(&game), game.join("sram.srm"));
+        assert_eq!(cheat_state_path(&game), game.join("cheats.txt"));
 
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn game_dir_sanitizes_path_hostile_titles() {
+    fn game_save_dir_sanitizes_path_hostile_titles() {
         let dir = scratch_dir("saves-sanitize");
-        let d = game_dir(&dir, "Foo/Bar: The \"Game\"?");
+        let d = game_save_dir(&dir, std::path::Path::new("/r/Foo: The \"Game\"?.sfc"));
         assert_eq!(d.parent(), Some(dir.as_path()));
         assert!(!d.file_name().unwrap().to_string_lossy().contains('/'));
 
@@ -3423,19 +3164,6 @@ mod tests {
     }
 
     // --- Funções puras do painel / menus -------------------------------
-
-    #[test]
-    fn osd_badge_id_is_stable_and_lives_in_its_own_namespace() {
-        use super::osd_badge_id;
-        let a = osd_badge_id("12345");
-        assert_eq!(a, osd_badge_id("12345"), "mesmo badge, mesmo id");
-        assert_ne!(a, osd_badge_id("12346"));
-        // O bit alto marca o espaço dos badges — nunca colide com os ids
-        // sha1 das artes, que o deixam como vier.
-        for name in ["", "0", "12345", "badge_lock"] {
-            assert_ne!(osd_badge_id(name) & 0x8000_0000_0000_0000, 0);
-        }
-    }
 
     #[test]
     fn map_format_covers_every_core_pixel_format() {
@@ -3503,7 +3231,7 @@ mod tests {
     }
 
     #[test]
-    fn command_rows_follow_achievements_pins_and_flashes() {
+    fn command_rows_follow_pins_and_flashes() {
         use super::{command_rows, PanelButton};
         use std::collections::HashMap;
         let buttons = |rows: &[(PanelButton, String)]| -> Vec<PanelButton> {
@@ -3511,7 +3239,7 @@ mod tests {
         };
         let none = HashMap::new();
 
-        let plain = command_rows(&none, false, false);
+        let plain = command_rows(&none, false);
         assert_eq!(
             buttons(&plain),
             vec![
@@ -3521,20 +3249,16 @@ mod tests {
                 PanelButton::LoadState
             ]
         );
-        let with_ra = command_rows(&none, true, false);
-        assert_eq!(with_ra.len(), plain.len() + 1);
-        assert_eq!(with_ra[1].0, PanelButton::Achievements);
-
         // Os 15 fixados trocam o rótulo do Print (e um flash não o esconde).
-        let pinned = command_rows(&none, false, true);
+        let pinned = command_rows(&none, true);
         assert_ne!(pinned[1].1, plain[1].1);
         let mut flash = HashMap::new();
         flash.insert(PanelButton::PrintScreen, std::time::Instant::now());
-        assert_eq!(command_rows(&flash, false, true)[1].1, pinned[1].1);
+        assert_eq!(command_rows(&flash, true)[1].1, pinned[1].1);
 
         // O flash acrescenta ao rótulo base, só no botão que disparou.
         flash.insert(PanelButton::SaveState, std::time::Instant::now());
-        let flashed = command_rows(&flash, false, false);
+        let flashed = command_rows(&flash, false);
         assert_ne!(flashed[2].1, plain[2].1);
         assert!(flashed[2].1.starts_with(&plain[2].1));
         assert_eq!(flashed[3].1, plain[3].1);
@@ -3562,10 +3286,6 @@ mod tests {
                 vec![UiEvent::TogglePause]
             );
             assert_eq!(
-                menu_act_events(MenuAct::Achievements, powered),
-                vec![UiEvent::OpenAchievementsModal]
-            );
-            assert_eq!(
                 menu_act_events(MenuAct::Reset, powered),
                 vec![UiEvent::Reset]
             );
@@ -3585,35 +3305,32 @@ mod tests {
         use super::{game_menu_rows, MenuAct};
         for powered in [true, false] {
             for genius in [true, false] {
-                for ra in [true, false] {
-                    let rows = game_menu_rows(powered, genius, ra);
-                    let acts: Vec<MenuAct> = rows.iter().map(|(a, _)| *a).collect();
-                    assert_eq!(acts[0], MenuAct::Continue);
-                    assert_eq!(
-                        acts[acts.len() - 3..],
-                        [MenuAct::Power, MenuAct::Eject, MenuAct::QuitApp]
-                    );
-                    assert!(rows.iter().all(|(_, l)| !l.is_empty()));
-                }
+                let rows = game_menu_rows(powered, genius);
+                let acts: Vec<MenuAct> = rows.iter().map(|(a, _)| *a).collect();
+                assert_eq!(acts[0], MenuAct::Continue);
+                assert_eq!(
+                    acts[acts.len() - 3..],
+                    [MenuAct::Power, MenuAct::Eject, MenuAct::QuitApp]
+                );
+                assert!(rows.iter().all(|(_, l)| !l.is_empty()));
             }
         }
         // O rótulo de Power diz o que vai acontecer.
         let power = |p| {
-            game_menu_rows(p, false, false)
+            game_menu_rows(p, false)
                 .into_iter()
                 .find(|(a, _)| *a == MenuAct::Power)
                 .unwrap()
                 .1
         };
         assert_ne!(power(true), power(false));
-        // Ligado e sem Genius: tudo, com Conquistas antes do Reset.
-        let full: Vec<MenuAct> = game_menu_rows(true, false, true)
+        // Ligado e sem Genius: tudo, com o Reset antes do Power.
+        let full: Vec<MenuAct> = game_menu_rows(true, false)
             .into_iter()
             .map(|(a, _)| a)
             .collect();
-        assert_eq!(full.len(), 10);
         let pos = |a| full.iter().position(|x| *x == a).unwrap();
-        assert!(pos(MenuAct::Achievements) < pos(MenuAct::Reset));
+        assert!(pos(MenuAct::Reset) < pos(MenuAct::Power));
     }
 
     #[test]
@@ -3794,11 +3511,11 @@ mod tests {
     fn save_and_load_slot_rows_reflect_what_is_on_disk() {
         use super::{load_slot_rows, save_slot_rows, SLOTS};
         let dir = scratch_dir("slot-rows");
-        std::fs::create_dir_all(game_dir(&dir, "Jogo")).unwrap();
-        std::fs::write(state_file(&dir, "Jogo", 3), b"x").unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(state_file(&dir, 3), b"x").unwrap();
 
-        let save = save_slot_rows(&dir, "Jogo");
-        let load = load_slot_rows(&dir, "Jogo");
+        let save = save_slot_rows(&dir);
+        let load = load_slot_rows(&dir);
         assert_eq!(save.len(), SLOTS as usize);
         assert_eq!(load.len(), SLOTS as usize);
         // Salvar: todo slot vale (sobrescreve). Carregar: só os cheios.
@@ -3989,14 +3706,14 @@ mod tests {
     #[test]
     fn corrupt_playtime_reads_as_zero_and_is_overwritten() {
         let dir = scratch_dir("playtime-corrupt");
-        std::fs::create_dir_all(game_dir(&dir, "Jogo")).unwrap();
-        std::fs::write(game_dir(&dir, "Jogo").join("playtime.txt"), "abc").unwrap();
-        assert_eq!(total_playtime_secs(&dir, "Jogo"), 0);
-        add_playtime(&dir, "Jogo", 5);
-        assert_eq!(total_playtime_secs(&dir, "Jogo"), 5);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("playtime.txt"), "abc").unwrap();
+        assert_eq!(total_playtime_secs(&dir), 0);
+        add_playtime(&dir, 5);
+        assert_eq!(total_playtime_secs(&dir), 5);
         // Espaços e quebra de linha em volta do número são tolerados.
-        std::fs::write(game_dir(&dir, "Jogo").join("playtime.txt"), " 42\n").unwrap();
-        assert_eq!(total_playtime_secs(&dir, "Jogo"), 42);
+        std::fs::write(dir.join("playtime.txt"), " 42\n").unwrap();
+        assert_eq!(total_playtime_secs(&dir), 42);
         std::fs::remove_dir_all(&dir).ok();
     }
 

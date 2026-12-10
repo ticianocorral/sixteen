@@ -94,7 +94,6 @@ fn main() -> Result<()> {
         shot,
         fade_in: None,
         preset_filter,
-        ra: None,
         theme,
         night_pick: debug_night,
     };

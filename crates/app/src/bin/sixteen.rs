@@ -41,7 +41,7 @@ use sixteen_app::settings;
 use sixteen_app::shelf::{self, Pick, ShelfOpts};
 use sixteen_app::update_check::{self, UpdateNotice};
 use sixteen_domain::{Catalog, NoIntroDat, Order};
-use sixteen_platform::{Cabinet, MenuMode, MenuNav, Platform, RaStatus, Screen};
+use sixteen_platform::{Cabinet, MenuMode, MenuNav, Platform, Screen};
 
 struct Args {
     /// Explicit override; `None` means "look in `core/` at launch, and again
@@ -60,6 +60,9 @@ struct Args {
     /// shows the first-run setup screen when the core or the DAT is missing.
     debug_idle: bool,
     shot: Option<PathBuf>,
+    /// `--smoke`: o teste de fumaça dos pacotes de release (ver
+    /// `sixteen_app::smoke`) — `Some(quadros)`.
+    smoke: Option<u32>,
 }
 
 fn default_core_path() -> Option<PathBuf> {
@@ -77,6 +80,8 @@ fn parse_args() -> Result<Args> {
     let mut debug_settings = None;
     let mut debug_idle = false;
     let mut shot = None;
+    let mut smoke = false;
+    let mut smoke_frames = sixteen_app::smoke::DEFAULT_FRAMES;
 
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -90,6 +95,12 @@ fn parse_args() -> Result<Args> {
             "--debug-settings" => debug_settings = Some(val()?),
             "--debug-idle-shot" => debug_idle = true,
             "--shot" => shot = Some(val()?.into()),
+            "--smoke" => smoke = true,
+            "--smoke-frames" => {
+                smoke_frames = val()?
+                    .parse()
+                    .map_err(|_| anyhow!("--smoke-frames wants a number"))?
+            }
             "--order" => {
                 order = match val()?.as_str() {
                     "name" => Order::Name,
@@ -118,6 +129,7 @@ fn parse_args() -> Result<Args> {
         debug_settings,
         debug_idle,
         shot,
+        smoke: smoke.then_some(smoke_frames),
     })
 }
 
@@ -125,6 +137,7 @@ const HELP: &str = "sixteen [--core <lib>] [--config sixteen.cfg]\n\
        [--save-dir DIR] [--system-dir DIR] [--notes-dir DIR]\n\
        [--order shelf|name] \n\
        [--debug-settings main|controls --shot out.bmp]\n\
+       [--smoke [--smoke-frames N]]\n\
 \n\
 Idle (TV off) → selector → game → idle, one process. Mouse/gamepad only —\n\
 no keyboard shortcut for anything but gameplay input (D-pad/buttons). The\n\
@@ -152,11 +165,33 @@ Drop ROMs into roms/ and go; no --core/$SIXTEEN_CORE? Use\n\
 the settings screen's \"Núcleo\" to download snes9x automatically, or drop\n\
 it into core/ by hand (not included — non-commercial license, see\n\
 THIRD-PARTY-NOTICES.md). An optional nointro.dat at the root gives games\n\
-their canonical No-Intro name.";
+their canonical No-Intro name.\n\
+\n\
+--smoke: release-package check. Boots SDL, the cabinet window and the core,\n\
+runs the built-in demo ROM for N frames (default 120) through the real game\n\
+loop and exits 0 — non-zero on any failure. Factory config, saves in a temp\n\
+dir; the player's data root is never touched. Meant for CI with\n\
+SDL_VIDEODRIVER=dummy (and SDL_AUDIODRIVER=dummy); needs a core via\n\
+--core, $SIXTEEN_CORE or core/.";
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     install_panic_hook();
+    let args = parse_args()?;
+    // Smoke test dos pacotes de release: antes de qualquer migração, update
+    // pendente ou pasta criada na raiz de dados — só sobe, joga e sai.
+    if let Some(frames) = args.smoke {
+        let core = args
+            .core
+            .clone()
+            .or_else(default_core_path)
+            .ok_or_else(|| {
+                anyhow!("--smoke: no core — pass --core, set $SIXTEEN_CORE or put it in core/")
+            })?;
+        sixteen_app::smoke::run(&core, frames)?;
+        println!("smoke ok: {frames} frames with {}", core.display());
+        return Ok(());
+    }
     // O app mudou de nome (SNES Xperience → SixteeN) — a raiz de dados e o
     // cfg seguem primeiro, antes de qualquer leitura/criação nos caminhos
     // novos (criar pasta bloquearia o rename da raiz).
@@ -169,7 +204,6 @@ fn main() -> Result<()> {
     // pela tela do app vale aqui — substitui o binário/bundle antes de
     // qualquer SDL. Melhor-esforço; falha loga e segue com o atual.
     sixteen_app::update_check::apply_pending_update();
-    let args = parse_args()?;
 
     for dir in [
         sixteen_app::dirs::roms_dir(),
@@ -181,7 +215,6 @@ fn main() -> Result<()> {
         sixteen_app::dirs::assets_dir().join("manual"),
         args.save_dir.clone(),
         args.notes_dir.clone(),
-        sixteen_app::dirs::retroachievements_dir(),
         sixteen_app::dirs::config_dir(),
     ] {
         let _ = std::fs::create_dir_all(&dir);
@@ -230,33 +263,16 @@ fn main() -> Result<()> {
     cab.set_static_hiss(cfg.hiss_on_static);
     // A TV e o quarto: som, flyback, burn-in, luz e o menu de imagem.
     sixteen_app::apply_tv_settings(&cfg, &mut cab);
-    // RetroAchievements, uma vez para todas as telas (início, estante, jogo):
-    // a logo oficial (favicon embutido) do badge e o badge em si — conta
-    // configurada = "RA ATIVADO" no queixo do que for que a tela esteja na TV.
-    if let Ok(icon) = image::load_from_memory(sixteen_app::RA_ICON_PNG) {
-        let icon = icon.to_rgba8();
-        cab.set_image(
-            sixteen_platform::RA_LOGO_IMG,
-            icon.width(),
-            icon.height(),
-            icon.as_raw(),
-        );
-    }
-    // O RA exige a conta conectada (senha na tela de configurações): sem o
-    // token Connect não há lógica das conquistas nem envio — só metadados.
-    // Reavaliado a cada volta das configurações: o login acontece com o app
-    // aberto, e selo/estante têm que religar na hora (sem reiniciar).
     let mut shelf_opts = ShelfOpts {
         order: args.order,
         max_frames: None,
         shot: None,
         fade_in: None,
         preset_filter: None,
-        ra: None,
         theme: Default::default(),
         night_pick: false,
     };
-    refresh_ra(&cfg, &mut cab, &mut shelf_opts);
+    refresh_shelf_opts(&cfg, &mut shelf_opts);
 
     // Headless self-check: render one settings screen and exit.
     if let (Some(screen), Some(path)) = (&args.debug_settings, &args.shot) {
@@ -334,7 +350,7 @@ fn main() -> Result<()> {
                 if settings::run(&mut plat, &mut cab, &mut cfg)? {
                     break 'app;
                 }
-                refresh_ra(&cfg, &mut cab, &mut shelf_opts);
+                refresh_shelf_opts(&cfg, &mut shelf_opts);
                 // A core download may have just finished.
                 core_path = args.core.clone().or_else(default_core_path);
                 cab.set_nameplate(&core_update::nameplate_text(core_path.as_deref()));
@@ -355,7 +371,7 @@ fn main() -> Result<()> {
                         if quit {
                             break 'app;
                         }
-                        refresh_ra(&cfg, &mut cab, &mut shelf_opts);
+                        refresh_shelf_opts(&cfg, &mut shelf_opts);
                         // A core download may have just finished.
                         core_path = args.core.clone().or_else(default_core_path);
                         cab.set_nameplate(&core_update::nameplate_text(core_path.as_deref()));
@@ -373,7 +389,7 @@ fn main() -> Result<()> {
                             if quit {
                                 break 'app;
                             }
-                            refresh_ra(&cfg, &mut cab, &mut shelf_opts);
+                            refresh_shelf_opts(&cfg, &mut shelf_opts);
                             core_path = args.core.clone().or_else(default_core_path);
                             cab.set_nameplate(&core_update::nameplate_text(core_path.as_deref()));
                             continue;
@@ -392,7 +408,7 @@ fn main() -> Result<()> {
                             if quit {
                                 break 'app;
                             }
-                            refresh_ra(&cfg, &mut cab, &mut shelf_opts);
+                            refresh_shelf_opts(&cfg, &mut shelf_opts);
                             core_path = args.core.clone().or_else(default_core_path);
                             cab.set_nameplate(&core_update::nameplate_text(core_path.as_deref()));
                             continue;
@@ -499,25 +515,11 @@ fn main() -> Result<()> {
 /// screen instead of crashing the whole app (which used to happen at
 /// startup, before there was anything to download a core *from*). Returns
 /// `true` if the whole app should quit.
-/// (Re)avalia o estado do RA — selo no queixo e credenciais que a estante
-/// carrega. Chamado no arranque e a cada volta das configurações: o login
-/// por senha acontece com o app aberto, e sem isto o token novo só seria
-/// visto no próximo arranque (o RA "sumia" até reiniciar). Leva junto o
-/// tema do móvel, trocado na mesma tela.
-fn refresh_ra(cfg: &Config, cab: &mut Cabinet, shelf_opts: &mut ShelfOpts) {
+/// O que a estante lê do cfg (tema do móvel, sugestão da noite) — no
+/// arranque e a cada volta das configurações, onde os dois mudam.
+fn refresh_shelf_opts(cfg: &Config, shelf_opts: &mut ShelfOpts) {
     shelf_opts.theme = cfg.shelf_theme;
     shelf_opts.night_pick = cfg.night_pick;
-    let on = !cfg.ra_user.is_empty() && cfg.ra_connect.is_some();
-    cab.set_ra_status(on.then_some(RaStatus {
-        hardcore: cfg.ra_hardcore,
-    }));
-    shelf_opts.ra = on.then(|| {
-        (
-            cfg.ra_user.clone(),
-            cfg.ra_token.clone(),
-            cfg.ra_connect.clone().unwrap_or_default(),
-        )
-    });
 }
 
 fn no_core_screen(plat: &mut Platform, cab: &mut Cabinet) -> Result<bool> {
@@ -664,7 +666,6 @@ fn migrate_old_data() {
         ]);
     }
     migrate_macos_bundle_sibling();
-    migrate_ra_out_of_saves();
     migrate_root_files_into_config();
 }
 
@@ -694,28 +695,6 @@ fn migrate_root_files_into_config() {
         match std::fs::rename(&src, &dst) {
             Ok(()) => log::info!("migrado: {src_name} -> config/{dst_name}"),
             Err(e) => log::warn!("migrando {src_name} para config/: {e}"),
-        }
-    }
-}
-
-/// Plan revision: "dados do retroachievements da pasta save devem ficar em
-/// uma pasta 'retroachievements' na raiz - pasta save apenas são os saves
-/// dos jogos" — move os quatro itens do RA (`ra-cache/`, `ra-earned/`,
-/// `ra-progress/`, `ra-pending.jsonl`) de `saves/` para
-/// `retroachievements/`. Idempotente: só move quando o destino não existe
-/// (dois lados vivos = fica como está; nada do RA é sobrescrito).
-fn migrate_ra_out_of_saves() {
-    let ra = sixteen_app::dirs::retroachievements_dir();
-    let saves = sixteen_app::dirs::saves_dir();
-    for item in ["ra-cache", "ra-earned", "ra-progress", "ra-pending.jsonl"] {
-        let src = saves.join(item);
-        let dst = ra.join(item);
-        if !src.exists() || dst.exists() {
-            continue;
-        }
-        match std::fs::rename(&src, &dst) {
-            Ok(()) => log::info!("migrado: saves/{item} -> retroachievements/{item}"),
-            Err(e) => log::warn!("migrando saves/{item}: {e}"),
         }
     }
 }

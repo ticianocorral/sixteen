@@ -90,7 +90,7 @@ jobs:
             libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev \
             libdrm-dev libgbm-dev libibus-1.0-dev
 
-      # Só o código Rust do projeto: o C vendorizado (rcheevos, SDL3) e os
+      # Só o código Rust do projeto: o C vendorizado (SDL3, snes_ntsc) e os
       # exemplos de mock ficam de fora do número.
       - name: Coverage
         run: |

@@ -12,6 +12,7 @@
 //! - [`settings`] — the settings screen (`sixteen` only, opened with `O` on the shelf).
 //! - [`sfx`] — the console's embedded foley sounds (insert/eject/power/reset).
 //! - [`shelf`] — the selector grid (`selector`, and `sixteen` between games).
+//! - [`smoke`] — `sixteen --smoke`: the release packages' boot-and-play check.
 //! - [`update_check`] — startup checks for a newer release/snes9x core.
 
 pub mod album;
@@ -28,13 +29,15 @@ pub mod genius;
 pub mod idle;
 pub mod imgutil;
 pub mod manual;
+pub mod migrar;
 pub mod night_pick;
-pub mod ra;
 pub mod rom_rename;
 pub mod runner;
 pub mod settings;
 pub mod sfx;
 pub mod shelf;
+pub mod sixt_src;
+pub mod smoke;
 pub mod update_check;
 
 use sixteen_platform::{Cabinet, Picture, TvSound};
@@ -96,14 +99,8 @@ pub fn ntsc_picture(p: Picture) -> sixteen_ntsc::Picture {
     }
 }
 
-/// A logo oficial do RetroAchievements (o favicon do site, embutida) — o
-/// runner/bin registra no `Cabinet` com [`sixteen_platform::RA_LOGO_IMG`]
-/// para o badge do queixo. Vermelho/dourado/azul: a marca lida na própria
-/// TV.
-pub const RA_ICON_PNG: &[u8] = include_bytes!("../assets/ra-icon.png");
-
 /// O "H" do HowLongToBeat (o favicon do site, embutida) — a estante registra
-/// no `Cabinet` ao lado do badge do RA para o cabeçalho do bloco de tempos
+/// no `Cabinet` para o cabeçalho do bloco de tempos
 /// (as barras "história / + extras / 100% / todos" da aba informações).
 pub const HLTB_ICON_PNG: &[u8] = include_bytes!("../assets/hltb-icon.png");
 

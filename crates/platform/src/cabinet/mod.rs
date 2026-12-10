@@ -502,10 +502,6 @@ pub struct Cabinet {
     /// it once at startup (and again after a core swap) to also carry the
     /// app/core version, via `set_nameplate`.
     nameplate: String,
-    /// MOCK (design preview for the achievements notification — RetroAchievements
-    /// plan): lines drawn right-aligned in the chin, mirroring `set_nameplate`'s
-    /// block on the left. Throwaway scaffolding for `examples/ra_osd_mock.rs`;
-    /// the real feature (phase 4) replaces it with a timed OSD queue.
     /// Per-nameplate-line "tem update" flags (plan revision: "quando tiver
     /// update do app ou do snes9x não mostrar mais a tela cheia e sim um
     /// icone verde no nameplate do lado de cada um") — `(app, core)`. When
@@ -521,17 +517,10 @@ pub struct Cabinet {
     /// Os botões da cena do sopro (inserir de novo / guardar) — preenchidos
     /// por `present_blow`, vazios fora dela.
     blow_buttons: Vec<(BlowButton, Rect)>,
-    /// The chin's OSD queue (plan: `docs/plano-retroachievements.md`,
-    /// fase 4) — "CONQUISTA DESBLOQUEADA" blocks drawn right-aligned in the
+    /// The chin's OSD queue — notice blocks drawn right-aligned in the
     /// chin, front entry only, expiring by time; the next one slides in
-    /// after. Pushed by the runner on an unlock event.
+    /// after.
     osd_queue: VecDeque<OsdEntry>,
-    /// The chin's persistent RetroAchievements badge: when the account is
-    /// on, the chin shows the RA mark + "ATIVADO" + the mode whenever the
-    /// OSD queue is empty — an unlock notification still takes the spot
-    /// while it lives, and the badge comes back when it expires. `None`
-    /// draws nothing (account off, or no cartridge in).
-    ra_status: Option<RaStatus>,
     /// Whether the top-left "fechar app" button is drawn/clickable this
     /// screen (plan revision: "criar botao de fechar app no canto superior
     /// esquerdo") — the idle/shelf/settings/history screens turn it on;
@@ -551,31 +540,18 @@ pub struct Cabinet {
     minimize_button: Rect,
 }
 
-/// One queued chin OSD block (plan fase 4) — the unlock notification with
-/// its expiry.
+/// One queued chin OSD block, with its expiry.
 struct OsdEntry {
     lines: Vec<String>,
     badge: Option<u64>,
     until: Instant,
 }
 
-/// The persistent RetroAchievements chin badge's state — just the session
-/// mode; the drawing itself is fixed (`draw_chin_ra`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RaStatus {
-    pub hardcore: bool,
-}
-
-/// What the chin draws this frame: a queued notification wins over the
-/// persistent RA badge — which is what makes the badge "cede the spot" to
-/// each unlock and come back when the notification expires.
+/// What the chin draws this frame: the queued notification, if any.
 enum ChinOsd {
     Notify {
         lines: Vec<String>,
         badge: Option<u64>,
-    },
-    Ra {
-        hardcore: bool,
     },
     None,
 }
@@ -702,14 +678,6 @@ pub enum PanelButton {
     /// Pauses and opens the notebook in one click (plan revision — replaces
     /// the old separate "Pausar" button; "Nota" moved to `PrintScreen`).
     Notebook,
-    /// Opens the achievements list modal (plan:
-    /// `docs/plano-retroachievements.md`, fase 4) — only drawn while an RA
-    /// session is active for the loaded game.
-    Achievements,
-    /// Opens the achievements list on the shelf (plan fase 2/4) — inside
-    /// the tube, like the back-cover zoom. Only drawn while the focused
-    /// game has an identified RA set.
-    ShelfAchievements,
     /// Grabs the current frame and opens a modal to pick which of the 15
     /// note slots to save it into, with a name (plan revision — replaces
     /// the old direct-capture "Nota" button and its slot cycler).
@@ -811,14 +779,14 @@ pub enum ShelfButton {
     /// marcador de favorito nos jogos") — drawn by `draw_shelf_panel` when
     /// `ShelfPanelInfo::favorite` is `Some`.
     ToggleFavorite,
-    /// Open the achievements list view (plan: `docs/plano-retroachievements
-    /// .md`, fase 2/4) — drawn by `draw_shelf_panel` when
-    /// `ShelfPanelInfo::achievements` is set.
-    ShelfAchievements,
     /// "Atualizar" (plan revision: "adicionar opção de atualizar a estante
     /// para buscar jogos novos sem precisar abrir e fechar o app") —
     /// re-scan `roms/` and rebuild the shelf.
     Refresh,
+    /// "Criar .sixt": empacota o jogo focado (ROM solta ou `.zip`) com as
+    /// artes e o manual de `assets/` num `.sixt` — desenhado quando
+    /// `ShelfPanelInfo::create_sixt` é `Some(false)`.
+    CreateSixt,
 }
 
 /// A clickable spot on the settings screen's flat panel (plan revision: "a
@@ -1051,24 +1019,10 @@ pub struct ShelfPanelInfo {
     /// `ShelfButton::ToggleFavorite`), `None` no button at all (history /
     /// empty panel).
     pub favorite: Option<bool>,
-    /// The focused game is identified on RetroAchievements (plan fase 2) —
-    /// draws a "Conquistas" button (`ShelfButton::ShelfAchievements`)
-    /// between "Favoritar" and "Configurações".
-    pub achievements: bool,
     /// A primeira página do manual em PDF (plan revision: o corpo da aba
     /// manual a mostra como as artes, e o clique nela abre o leitor).
     /// `None` = sem manual para o jogo.
     pub manual_first_page: Option<u64>,
-    /// O motivo pelo qual o botão Conquistas aparece **desativado** (plan
-    /// revision: "avisar o usuário com tooltip no botão conquistas,
-    /// mostrar mas deixar desativado") — o RA marcou o hash como versão
-    /// não suportada, então o botão desenha apagado com o motivo no
-    /// rótulo e o clique nele não faz nada. `None` = destravado.
-    pub achievements_reason: Option<String>,
-    /// A medalha de prêmio do jogo (plan fase 4) — textura já registrada
-    /// pelo caller (`set_image`), desenhada à esquerda do número da linha
-    /// "conquistas".
-    pub award_img: Option<u64>,
     /// O bloco HowLongToBeat (as 4 barras de tempo com o ícone "H") no fim
     /// da aba informações — `None` e o jogo não ganha bloco nenhum (o site
     /// não conhece o jogo; tabela embutida por CRC32, nada de rede).
@@ -1076,13 +1030,11 @@ pub struct ShelfPanelInfo {
     /// A seção de nota da IGDB (logo + valor) na aba informações — `None`
     /// e o jogo não ganha seção (sem nota na IGDB para ele).
     pub igdb: Option<IgdbSection>,
+    /// O jogo focado não é `.sixt`: `Some(false)` desenha o botão "Criar
+    /// .sixt" (`ShelfButton::CreateSixt`), `Some(true)` o mesmo botão
+    /// apagado enquanto o arquivo é montado, `None` nenhum.
+    pub create_sixt: Option<bool>,
 }
-
-/// Medalha + respiro antes do número — compartilhados pela medida da
-/// altura e pelo desenho de `PanelBlock::RaField`.
-const AWARD_MEDAL_W: i32 = 12;
-const AWARD_MEDAL_H: i32 = 15;
-const AWARD_MEDAL_GAP: i32 = 5;
 
 struct SrcTexture {
     tex: Texture,
@@ -1365,7 +1317,6 @@ impl Cabinet {
             update_arrows: (None, None),
             blow_buttons: Vec::new(),
             osd_queue: VecDeque::new(),
-            ra_status: None,
             close_button: Rect::new(0, 0, 0, 0),
             minimize_button: Rect::new(0, 0, 0, 0),
         })
@@ -1398,17 +1349,6 @@ impl Cabinet {
         } else {
             None
         }
-    }
-
-    /// MOCK (design preview for the achievements notification — see
-    /// `demo_osd`): shows a line block in the chin's right side; an empty
-    /// slice clears it.
-    /// Arm/disarm the persistent RetroAchievements chin badge — the runner
-    /// calls it with the live session's mode on cart insert and with `None`
-    /// when the cartridge leaves (or the account is off). No visual effect
-    /// while the OSD queue has a live notification: that draws first.
-    pub fn set_ra_status(&mut self, status: Option<RaStatus>) {
-        self.ra_status = status;
     }
 
     pub fn push_osd(&mut self, lines: &[&str], badge: Option<u64>, ttl: Duration) {
@@ -2314,7 +2254,7 @@ impl Cabinet {
         // A marca prateada centralizada no queixo (o frame vivo).
         self.ensure_brand_logo();
         draw_brand_logo(&mut self.canvas, &self.images, screen, out_h);
-        // A faixa do topo (badge RA + notificações) morre com a TV: vidro
+        // A faixa do topo (notificações) morre com a TV: vidro
         // morto é vidro — a fila segue (os prazos expiram no religar, sem
         // conteúdo congelado no vidro preto).
         if self.tv_on() {
@@ -2472,17 +2412,6 @@ impl Cabinet {
             match &osd {
                 ChinOsd::Notify { lines, badge } => {
                     draw_chin_osd(c, font, images, screen, out_h, nameplate, lines, *badge);
-                }
-                ChinOsd::Ra { hardcore } => {
-                    draw_chin_ra(
-                        c,
-                        font,
-                        images,
-                        screen,
-                        canvas_rect.width() as i32,
-                        nameplate,
-                        *hardcore,
-                    );
                 }
                 ChinOsd::None => {}
             }
@@ -3477,11 +3406,6 @@ impl Cabinet {
             self.core_status.as_deref(),
             panel_tv_on,
         );
-        // O badge do RA depois do painel (furniture da moldura, como o par
-        // fechar/minimizar) — antes disso o painel cobria o badge no idle.
-        if self.tv_on() {
-            self.draw_ra_badge();
-        }
         // O cartucho do sopro por cima de tudo: ele sai do painel e vem
         // para a frente do tubo.
         self.blow_buttons.clear();
@@ -3560,7 +3484,6 @@ impl Cabinet {
         let idle_core_prompt = self.idle_core_prompt.as_deref();
         let dev_mode = self.dev_mode;
         let core_status = self.core_status.as_deref();
-        let ra_status = self.ra_status;
         let ch_label = self.ch_osd_label();
         let font = &mut self.font;
         let images = &self.images;
@@ -3595,17 +3518,6 @@ impl Cabinet {
             draw_brand_logo(c, images, screen, wh);
             if tv_on {
                 draw_ch_osd(c, font, screen, &ch_label);
-                if let Some(status) = ra_status {
-                    draw_chin_ra(
-                        c,
-                        font,
-                        images,
-                        screen,
-                        canvas_rect.width() as i32,
-                        nameplate,
-                        status.hardcore,
-                    );
-                }
             }
             draw_panel(
                 c,
@@ -3976,7 +3888,6 @@ impl Cabinet {
             &self.nameplate,
             self.nameplate_updates,
         );
-        self.draw_ra_badge();
         // Os controles do queixo em toda a tela que vive dentro da TV
         // (plan revision: "tem que estar sempre na tela" — o queixo não
         // é só do gameplay; shelf/settings/update deslizam pelo mesmo
@@ -4641,14 +4552,6 @@ impl Screen<'_> {
     }
 }
 
-/// Image id the RA mock example registers its badge under.
-pub const DEMO_BADGE_IMG: u64 = u64::MAX;
-
-/// Image id for the RetroAchievements logo the app registers (the favicon,
-/// embedded in the app crate) — the persistent chin badge draws it instead
-/// of the pixel gamepad when it's there.
-pub const RA_LOGO_IMG: u64 = u64::MAX - 7;
-
 /// A marca "SixteeN" (arte prateada pronta, RGBA vazado) — embutida na
 /// crate e registrada no mapa de imagens no primeiro frame.
 const BRAND_LOGO_ID: u64 = u64::MAX - 8;
@@ -4660,27 +4563,14 @@ const BRAND_LOGO_RGBA: &[u8] = include_bytes!(concat!(
 ));
 
 impl Cabinet {
-    /// Drop expired fronts, then draw the front block — or, with the queue
-    /// empty, the persistent RetroAchievements badge (when armed).
+    /// Drop expired fronts, then draw the front block.
     fn draw_osd_front(&mut self) {
         let now = Instant::now();
         while self.osd_queue.front().is_some_and(|e| e.until <= now) {
             self.osd_queue.pop_front();
         }
         let (_, out_h) = self.canvas.output_size().unwrap_or((1280, 720));
-        let cw = self.canvas_rect.width() as i32;
         let Some(entry) = self.osd_queue.front() else {
-            if let Some(status) = self.ra_status {
-                draw_chin_ra(
-                    &mut self.canvas,
-                    &mut self.font,
-                    &self.images,
-                    self.screen,
-                    cw,
-                    &self.nameplate,
-                    status.hardcore,
-                );
-            }
             return;
         };
         draw_chin_osd(
@@ -4705,31 +4595,7 @@ impl Cabinet {
                 badge: e.badge,
             };
         }
-        match self.ra_status {
-            Some(s) => ChinOsd::Ra {
-                hardcore: s.hardcore,
-            },
-            None => ChinOsd::None,
-        }
-    }
-
-    /// The persistent RA badge, for every chin that isn't the gameplay one
-    /// (`composite_screen` covers início/estante/configurações; the idle's
-    /// `present_static` and its capture call it directly).
-    fn draw_ra_badge(&mut self) {
-        let Some(status) = self.ra_status else {
-            return;
-        };
-        let cw = self.canvas_rect.width() as i32;
-        draw_chin_ra(
-            &mut self.canvas,
-            &mut self.font,
-            &self.images,
-            self.screen,
-            cw,
-            &self.nameplate,
-            status.hardcore,
-        );
+        ChinOsd::None
     }
 }
 
@@ -4901,25 +4767,10 @@ mod tests {
     }
 
     use super::{
-        fit_aspect_in, panel_cartridge_rects, panel_slot_base, panel_slot_mouth, ra_badge_rows,
-        screen_area, wrapped_height, CART_WIDTH_FRAC, GLYPH_H, OSD_GREEN, SEAT_HIDDEN_FRAC,
+        fit_aspect_in, panel_cartridge_rects, panel_slot_base, panel_slot_mouth, screen_area,
+        wrapped_height, CART_WIDTH_FRAC, GLYPH_H, SEAT_HIDDEN_FRAC,
     };
     use sdl3::rect::Rect;
-
-    #[test]
-    fn ra_badge_rows_pin_the_ativado_contract() {
-        let hardcore = ra_badge_rows(true);
-        let softcore = ra_badge_rows(false);
-        // A primeira linha é sempre o "ativado" verde do OSD; o modo muda
-        // de texto e de cor (âmbar no hardcore, cinza claro no softcore).
-        // O texto fala `tr!`, então o pin cobre os dois idiomas.
-        let ativado = crate::tr!("RA ENABLED", "RA ATIVADO");
-        assert_eq!(hardcore[0], (ativado, OSD_GREEN));
-        assert_eq!(softcore[0], (ativado, OSD_GREEN));
-        assert_eq!(hardcore[1].0, "HARDCORE");
-        assert_eq!(softcore[1].0, "SOFTCORE");
-        assert_ne!(hardcore[1].1, softcore[1].1);
-    }
 
     #[test]
     fn panel_slot_base_and_mouth_nest_in_the_block() {
