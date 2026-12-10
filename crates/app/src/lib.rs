@@ -12,6 +12,7 @@
 //! - [`settings`] — the settings screen (`sixteen` only, opened with `O` on the shelf).
 //! - [`sfx`] — the console's embedded foley sounds (insert/eject/power/reset).
 //! - [`shelf`] — the selector grid (`selector`, and `sixteen` between games).
+//! - [`smoke`] — `sixteen --smoke`: the release packages' boot-and-play check.
 //! - [`update_check`] — startup checks for a newer release/snes9x core.
 
 pub mod album;
@@ -36,6 +37,7 @@ pub mod settings;
 pub mod sfx;
 pub mod shelf;
 pub mod sixt_src;
+pub mod smoke;
 pub mod update_check;
 
 use sixteen_platform::{Cabinet, Picture, TvSound};

@@ -298,6 +298,13 @@ impl Config {
         Self::load_at(path, required)
     }
 
+    /// Os padrões de fábrica, sem ler arquivo nenhum — o que o
+    /// `sixteen --smoke` usa, para o cfg do jogador (RA, tela cheia,
+    /// controles) não mudar o resultado do teste.
+    pub fn defaults() -> Self {
+        Self::load_at(None, false).expect("defaults never read a file")
+    }
+
     /// O miolo do [`Config::load`]: `required` = o caminho veio do jogador
     /// (`--config`/`SIXTEEN_CONFIG`) e um erro nele é erro; o padrão se
     /// recupera sozinho.
@@ -629,10 +636,12 @@ pub(crate) fn write_config_private(path: &std::path::Path, contents: &str) -> st
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn defaults() -> Config {
+    /// Um `Config` com os padrões de fábrica, sem tocar no disco — também
+    /// usado pelos testes de outras telas (`settings`).
+    pub(crate) fn defaults() -> Config {
         Config {
             fullscreen: false,
             lang: LangOpt::En,
