@@ -26,7 +26,7 @@ pub(super) fn pause_pages(out_w: u32, out_h: u32) -> (Rect, Rect) {
 pub(super) fn draw_pause_book(
     canvas: &mut WindowCanvas,
     font: &mut Texture,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     pause: Option<&PauseNote>,
     out_w: u32,
     out_h: u32,

@@ -239,7 +239,7 @@ pub(super) fn wrapped_height(max_w: u32, scale: u32, s: &str) -> i32 {
 /// `set_color_mod`), left-aligned in its `GLYPH_W`-wide cell exactly like
 /// the atlas the old bitmap font used, just with grayscale edges instead of
 /// hard 1-bit ones.
-pub(super) fn build_font_atlas(canvas: &mut WindowCanvas) -> Result<Texture, PlatformError> {
+pub(super) fn build_font_atlas(canvas: &mut WindowCanvas) -> Result<super::Tex, PlatformError> {
     let w = GLYPH_COLS * GLYPH_W;
     let h = GLYPH_H;
     let mut rgba = vec![0u8; (w * h * 4) as usize];
@@ -263,6 +263,7 @@ pub(super) fn build_font_atlas(canvas: &mut WindowCanvas) -> Result<Texture, Pla
     }
     let mut tex = canvas
         .create_texture_static(SdlFormat::RGBA32, w, h)
+        .map(super::Tex::new)
         .map_err(|e| PlatformError::Sdl(e.to_string()))?;
     tex.update(None, &rgba, (w * 4) as usize)
         .map_err(|e| PlatformError::Sdl(e.to_string()))?;

@@ -7,8 +7,9 @@
 //! (`sixteen-ntsc`).
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use noto_sans_mono_bitmap::{get_raster, FontWeight, RasterHeight};
@@ -322,7 +323,6 @@ pub struct FrameRef<'a> {
 }
 
 pub struct Cabinet {
-    canvas: WindowCanvas,
     /// Streaming texture at the incoming frame's resolution (game path).
     src: Option<SrcTexture>,
     /// Cached CRT mesh; rebuilt only when the game rect resizes.
@@ -346,8 +346,8 @@ pub struct Cabinet {
     /// O sinal do canal 4 (rolagem, rasgos, quedas) entre quadros.
     rf: rf::RfDetune,
     /// 128 glyphs laid out horizontally, white on transparent (2D path).
-    font: Texture,
-    images: HashMap<u64, ImgTex>,
+    font: Tex,
+    images: ImageMap,
     /// The current inner-screen rect (the tube opening).
     screen: Rect,
     /// The side panel content (game path only, plan §3.2). `None` = no game
@@ -538,6 +538,9 @@ pub struct Cabinet {
     /// The top-left minimize button's rect drawn last frame —
     /// `hit_minimize_button` scans this.
     minimize_button: Rect,
+    /// O renderer. TEM que ser o último campo: os campos caem na ordem de
+    /// declaração, e toda [`Tex`] acima precisa ser destruída com ele vivo.
+    canvas: WindowCanvas,
 }
 
 /// One queued chin OSD block, with its expiry.
@@ -1037,7 +1040,7 @@ pub struct ShelfPanelInfo {
 }
 
 struct SrcTexture {
-    tex: Texture,
+    tex: Tex,
     w: u32,
     h: u32,
     format: PixelFormat,
@@ -1045,7 +1048,7 @@ struct SrcTexture {
 
 /// A plain RGBA texture kept at a known size.
 struct SizedTex {
-    tex: Texture,
+    tex: Tex,
     w: u32,
     h: u32,
 }
@@ -1067,8 +1070,49 @@ struct BezelMesh {
     key: (u32, u32, u32, u32),
 }
 
+/// Uma textura que é destruída no `Drop`.
+///
+/// Com a feature `unsafe_textures` do sdl3 a `Texture` crua NÃO se destrói
+/// sozinha — só junto com o renderer. Toda textura que o cabinet recria
+/// (render targets e streaming no resize, o atlas, as imagens, os alvos
+/// temporários das capturas) vazava a anterior até o app fechar.
+///
+/// Destruir exige o renderer pai vivo. Todas as `Tex` moram no `Cabinet`
+/// (ou em variáveis locais dos métodos dele), e o `canvas` é o ÚLTIMO campo
+/// do `Cabinet`: os campos caem na ordem de declaração, então toda `Tex`
+/// é destruída antes do renderer.
+pub(super) struct Tex(std::mem::ManuallyDrop<Texture>);
+
+impl Tex {
+    pub(super) fn new(tex: Texture) -> Self {
+        Self(std::mem::ManuallyDrop::new(tex))
+    }
+}
+
+impl std::ops::Deref for Tex {
+    type Target = Texture;
+    fn deref(&self) -> &Texture {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Tex {
+    fn deref_mut(&mut self) -> &mut Texture {
+        &mut self.0
+    }
+}
+
+impl Drop for Tex {
+    fn drop(&mut self) {
+        // SAFETY: a textura não é usada depois daqui (é tirada do
+        // ManuallyDrop uma vez só), e o renderer pai está vivo — ver o
+        // comentário do tipo sobre a ordem dos campos do `Cabinet`.
+        unsafe { std::mem::ManuallyDrop::take(&mut self.0).destroy() };
+    }
+}
+
 struct ImgTex {
-    tex: Texture,
+    tex: Tex,
     w: u32,
     h: u32,
     /// The opaque content's bounding box inside the texture, in texture
@@ -1082,6 +1126,110 @@ struct ImgTex {
     /// num registro paralelo: a textura sobrevive entre visitas à estante,
     /// e a flag tem que sobreviver junto.
     vazado: bool,
+    /// Último frame em que a imagem foi consultada ou desenhada — a ordem
+    /// do LRU ([`ImageMap::evict`]).
+    last_used: Cell<Instant>,
+    /// Entra no orçamento do LRU (capas, páginas de manual, prints): pode
+    /// ser descartada e pedida de novo. As fixas (marca, móvel, ícones) não.
+    lru: bool,
+}
+
+impl ImgTex {
+    fn bytes(&self) -> u64 {
+        self.w as u64 * self.h as u64 * 4
+    }
+}
+
+/// Orçamento de memória de textura para as imagens descartáveis (LRU).
+/// Uma capa de 512 px tem ~1 MB; uma página de manual em 2048 px, ~20 MB.
+/// No Steam Deck a VRAM é a RAM do sistema.
+const LRU_BUDGET: u64 = 256 * 1024 * 1024;
+/// Uma imagem usada há menos que isto nunca é descartada (está na tela).
+const LRU_GRACE: Duration = Duration::from_secs(2);
+
+/// As texturas de imagem do cabinet, por id, com o LRU das descartáveis.
+/// Trocar ou remover solta a [`Tex`] velha, que se destrói.
+struct ImageMap {
+    map: HashMap<u64, ImgTex>,
+    lru_bytes: u64,
+    /// Ids descartados (LRU ou remoção) e ainda não registrados de novo —
+    /// quem os pediu consulta [`ImageMap::take_dropped`] para pedir outra vez.
+    dropped: RefCell<HashSet<u64>>,
+}
+
+impl ImageMap {
+    fn new() -> Self {
+        Self {
+            map: HashMap::new(),
+            lru_bytes: 0,
+            dropped: RefCell::new(HashSet::new()),
+        }
+    }
+
+    /// A imagem `id`, marcando-a como usada agora.
+    fn get(&self, id: &u64) -> Option<&ImgTex> {
+        let img = self.map.get(id)?;
+        img.last_used.set(Instant::now());
+        Some(img)
+    }
+
+    fn contains_key(&self, id: &u64) -> bool {
+        self.get(id).is_some()
+    }
+
+    fn insert(&mut self, id: u64, img: ImgTex) {
+        self.dropped.get_mut().remove(&id);
+        if img.lru {
+            self.lru_bytes += img.bytes();
+        }
+        if let Some(old) = self.map.insert(id, img) {
+            self.release(old);
+        }
+    }
+
+    /// Tira `id` e destrói a textura; `true` se havia.
+    fn remove(&mut self, id: u64) -> bool {
+        match self.map.remove(&id) {
+            Some(old) => {
+                self.release(old);
+                self.dropped.get_mut().insert(id);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Tira a textura da conta do LRU; o `Drop` da [`Tex`] a destrói.
+    fn release(&mut self, old: ImgTex) {
+        if old.lru {
+            self.lru_bytes = self.lru_bytes.saturating_sub(old.bytes());
+        }
+    }
+
+    /// Descarta as imagens LRU menos usadas até caber em `budget`,
+    /// poupando as usadas há menos de `grace`.
+    fn evict(&mut self, budget: u64, grace: Duration) {
+        let now = Instant::now();
+        while self.lru_bytes > budget {
+            let victim = self
+                .map
+                .iter()
+                .filter(|(_, i)| i.lru && now.duration_since(i.last_used.get()) >= grace)
+                .min_by_key(|(_, i)| i.last_used.get())
+                .map(|(id, _)| *id);
+            match victim {
+                Some(id) => {
+                    self.remove(id);
+                }
+                None => break,
+            }
+        }
+    }
+
+    /// `true` (uma vez) se `id` foi descartada desde que foi registrada.
+    fn take_dropped(&self, id: u64) -> bool {
+        self.dropped.borrow_mut().remove(&id)
+    }
 }
 
 /// Uma arte pronta para subir: os pixels (já limpos, se vazada), a caixa
@@ -1270,7 +1418,7 @@ impl Cabinet {
             rng: 0x9E37_79B9,
             rf: rf::RfDetune::new(),
             font,
-            images: HashMap::new(),
+            images: ImageMap::new(),
             screen: screen_area(canvas_rect.width(), canvas_rect.height()),
             panel: None,
             session: Duration::ZERO,
@@ -1696,7 +1844,7 @@ impl Cabinet {
         match tag {
             Some((w, h, rgba)) => self.set_image(SLOT_TAG_IMG, w, h, rgba),
             None => {
-                self.images.remove(&SLOT_TAG_IMG);
+                self.images.remove(SLOT_TAG_IMG);
             }
         }
     }
@@ -2069,6 +2217,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let modal = self.modal.as_ref();
         let font = &mut self.font;
@@ -2126,6 +2275,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let pause = self.pause.as_ref();
         let font = &mut self.font;
@@ -2348,6 +2498,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
 
         self.prepare_glass();
@@ -2501,7 +2652,11 @@ impl Cabinet {
             None => true,
         };
         if stale {
-            match self.canvas.create_texture_streaming(format.sdl(), w, h) {
+            match self
+                .canvas
+                .create_texture_streaming(format.sdl(), w, h)
+                .map(Tex::new)
+            {
                 Ok(mut tex) => {
                     tex.set_scale_mode(SdlScaleMode::Linear);
                     self.src = Some(SrcTexture { tex, w, h, format });
@@ -2571,9 +2726,41 @@ impl Cabinet {
         self.set_prepared_image(id, prepare_art(w, h, rgba.to_vec()));
     }
 
+    /// Como [`Cabinet::set_prepared_image`], mas a imagem entra no
+    /// orçamento do LRU: se a memória de textura passar do teto, as menos
+    /// usadas são descartadas. Quem pede imagens assim confere
+    /// [`Cabinet::take_dropped`] para pedi-las de novo quando voltarem à tela.
+    pub fn set_prepared_lru_image(&mut self, id: u64, art: PreparedArt) {
+        self.upload_image(id, art, true);
+        self.images.evict(LRU_BUDGET, LRU_GRACE);
+    }
+
+    /// [`Cabinet::set_image`] no orçamento do LRU.
+    pub fn set_lru_image(&mut self, id: u64, w: u32, h: u32, rgba: &[u8]) {
+        if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
+            return;
+        }
+        self.set_prepared_lru_image(id, prepare_art(w, h, rgba.to_vec()));
+    }
+
+    /// Tira a imagem `id` e libera a textura.
+    pub fn remove_image(&mut self, id: u64) {
+        self.images.remove(id);
+    }
+
+    /// `true` uma única vez depois que `id` foi descartada (LRU ou
+    /// [`Cabinet::remove_image`]) — o sinal para pedi-la de novo.
+    pub fn take_dropped(&self, id: u64) -> bool {
+        self.images.take_dropped(id)
+    }
+
     /// Sobe para a GPU uma arte já preparada por [`prepare_art`] — só o
     /// upload da textura, nada de varredura de pixels na thread de UI.
     pub fn set_prepared_image(&mut self, id: u64, art: PreparedArt) {
+        self.upload_image(id, art, false);
+    }
+
+    fn upload_image(&mut self, id: u64, art: PreparedArt, lru: bool) {
         let PreparedArt {
             w,
             h,
@@ -2584,7 +2771,11 @@ impl Cabinet {
         if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
             return;
         }
-        let mut tex = match self.canvas.create_texture_static(SdlFormat::RGBA32, w, h) {
+        let mut tex = match self
+            .canvas
+            .create_texture_static(SdlFormat::RGBA32, w, h)
+            .map(Tex::new)
+        {
             Ok(t) => t,
             Err(e) => {
                 log::warn!("cabinet: texture {w}x{h}: {e}");
@@ -2605,6 +2796,8 @@ impl Cabinet {
                 h,
                 content,
                 vazado,
+                last_used: Cell::new(Instant::now()),
+                lru,
             },
         );
     }
@@ -2658,6 +2851,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, ww, wh)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let st = self.screen_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -2727,6 +2921,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, ww, wh)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let st = self.screen_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -3148,6 +3343,7 @@ impl Cabinet {
         let mut tex = self
             .canvas
             .create_texture_static(SdlFormat::RGBA32, w, h)
+            .map(Tex::new)
             .ok()?;
         tex.set_blend_mode(BlendMode::None);
         tex.set_scale_mode(SdlScaleMode::Nearest);
@@ -3472,6 +3668,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let nt = self.noise_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -3989,6 +4186,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, ww, wh)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let st = self.screen_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -4049,6 +4247,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, ww, wh)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let st = self.screen_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -4133,6 +4332,7 @@ impl Cabinet {
         let mut tex = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, w, h)
+            .map(Tex::new)
             .expect("create screen target");
         tex.set_scale_mode(SdlScaleMode::Linear);
         // So `frame_2d_fade_in`'s vertex alpha can blend it over the snow.
@@ -4147,6 +4347,7 @@ impl Cabinet {
         let mut tex = self
             .canvas
             .create_texture_streaming(SdlFormat::RGBA32, w, h)
+            .map(Tex::new)
             .expect("create noise texture");
         tex.set_scale_mode(SdlScaleMode::Linear);
         self.noise_tex = Some(SizedTex { tex, w, h });
@@ -4158,7 +4359,7 @@ impl Cabinet {
 pub struct Screen<'a> {
     canvas: &'a mut WindowCanvas,
     font: &'a mut Texture,
-    images: &'a HashMap<u64, ImgTex>,
+    images: &'a ImageMap,
     w: u32,
     h: u32,
 }

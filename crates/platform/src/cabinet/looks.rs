@@ -240,12 +240,12 @@ pub(super) struct LookState {
     pub look: ScreenLook,
     pub lines: ScreenLines,
     /// (linhas do jogo, força em %).
-    scan: Option<((u32, u32), Texture)>,
+    scan: Option<((u32, u32), super::Tex)>,
     /// (largura em pixels da tela, força em %).
-    mask: Option<((u32, u32), Texture)>,
+    mask: Option<((u32, u32), super::Tex)>,
     /// (linhas do jogo, força em %).
-    grid: Option<((u32, u32), Texture)>,
-    glow: Option<((u32, u32), Texture)>,
+    grid: Option<((u32, u32), super::Tex)>,
+    glow: Option<((u32, u32), super::Tex)>,
     /// A malha da imagem com a cor branca (os `Mul` não podem escurecer
     /// pela vinheta de novo) e com a vinheta (os `Add`).
     white: Vec<Vertex>,
@@ -266,7 +266,7 @@ fn make_tex(
     h: u32,
     blend: BlendMode,
     fill: impl Fn(u32, u32) -> [u8; 3],
-) -> Option<Texture> {
+) -> Option<super::Tex> {
     let mut data = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -276,6 +276,7 @@ fn make_tex(
     }
     let mut tex = canvas
         .create_texture_streaming(SdlFormat::RGBA32, w, h)
+        .map(super::Tex::new)
         .ok()?;
     tex.set_blend_mode(blend);
     tex.set_scale_mode(SdlScaleMode::Linear);
@@ -367,6 +368,7 @@ impl LookState {
             if !matches!(&self.glow, Some((o, _)) if *o == k) {
                 self.glow = canvas
                     .create_texture_target(SdlFormat::RGBA32, k.0, k.1)
+                    .map(super::Tex::new)
                     .ok()
                     .map(|mut t| {
                         t.set_blend_mode(BlendMode::Add);

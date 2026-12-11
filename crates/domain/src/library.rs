@@ -24,7 +24,8 @@ pub const ARCHIVE_EXTS: [&str; 1] = ["zip"];
 /// when it's a supported archive. Everything downstream (hashing, the core,
 /// the shelf) wants raw ROM bytes; only the file system hands out zips.
 pub fn load_rom(path: &Path) -> std::io::Result<Vec<u8>> {
-    let bytes = fs::read(path)?;
+    // O .sixt lê só o índice e o bloco da ROM: ler o arquivo inteiro antes
+    // (capa, manual, fotos) era trabalho jogado fora a cada jogo aberto.
     if is_sixt(path) {
         return crate::sixt::Sixt::open(path)
             .and_then(|s| s.rom())
@@ -35,6 +36,7 @@ pub fn load_rom(path: &Path) -> std::io::Result<Vec<u8>> {
                 )
             });
     }
+    let bytes = fs::read(path)?;
     if !is_archive(path) {
         return Ok(bytes);
     }
@@ -201,8 +203,10 @@ pub fn scan_with(dir: &Path, cache: &mut HashCache) -> std::io::Result<Vec<Scann
             // Nada aqui é ROM de SNES: um `.bin` de CD (centenas de MB) ou um
             // zip enorme seria lido inteiro na RAM a cada arranque (o erro não
             // entra no cache). A maior ROM de SNES tem ~6 MB.
+            // O .sixt fica fora: dele só se lê o bloco da ROM (já limitado a
+            // 32 MB em sixt.rs), e um manual grande embutido não o desqualifica.
             const MAX_SCAN_FILE: u64 = 64 * 1024 * 1024;
-            if size > MAX_SCAN_FILE {
+            if size > MAX_SCAN_FILE && !is_sixt(&path) {
                 log::warn!(
                     "scan: {} tem {} MB — grande demais para uma rom de snes, ignorado",
                     path.display(),

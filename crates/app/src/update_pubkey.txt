@@ -1,0 +1,3 @@
+# Chave pública ed25519 dos releases (32 bytes em hex), escrita por
+# `cargo run -p sixteen-app --bin chave-update -- gerar <arquivo-da-seed>`.
+# Sem chave aqui o app não oferece nenhum update automático.

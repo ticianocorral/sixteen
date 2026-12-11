@@ -18,7 +18,7 @@ use super::*;
 pub(super) fn draw_chin_osd(
     canvas: &mut WindowCanvas,
     font: &mut Texture,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     screen: Rect,
     _out_h: u32,
     nameplate: &str,

@@ -2501,15 +2501,13 @@ impl ShelfManual {
     /// O leitor dono do tubo: ‹/› viram página (os rects vieram do frame
     /// anterior), voltar/Back fecha.
     fn handle_input(&mut self, cab: &mut Cabinet, m: &MenuInput) {
+        let mut close = false;
         for nav in m.nav.iter() {
             if let Some(m) = self.reader.as_mut() {
                 match nav {
                     MenuNav::Left | MenuNav::PageUp => m.page = m.page.saturating_sub(1).max(1),
                     MenuNav::Right | MenuNav::PageDown if m.page < m.pages => m.page += 1,
-                    MenuNav::Back => {
-                        self.reader = None;
-                        self.tx = None;
-                    }
+                    MenuNav::Back => close = true,
                     _ => {}
                 }
             }
@@ -2530,11 +2528,20 @@ impl ShelfManual {
                             }
                         }
                     } else if in_rect(lx, ly, voltar) {
-                        self.reader = None;
-                        self.tx = None;
+                        close = true;
                     }
                 }
             }
+        }
+        if close {
+            // Fecha o leitor e libera as páginas em alta (até ~20 MB cada);
+            // a 1ª fica — é o preview do painel.
+            if let Some(m) = self.reader.take() {
+                for page in 2..=m.pages {
+                    cab.remove_image(manual_page_id(&m.sha1, page));
+                }
+            }
+            self.tx = None;
         }
     }
 
@@ -2569,7 +2576,7 @@ impl ShelfManual {
                     // descartava a página do preview (plan revision: "a
                     // primeira pgina nao aparece no painel").
                     if w > 0 {
-                        cab.set_image(manual_page_id(&sha1, page), w, h, &rgba);
+                        cab.set_lru_image(manual_page_id(&sha1, page), w, h, &rgba);
                     }
                     if let Some(m) = self.reader.as_mut() {
                         if m.sha1 == sha1 {
@@ -2585,6 +2592,12 @@ impl ShelfManual {
         }
         self.channels = live_channels;
         if let (Some(m), Some(tx)) = (self.reader.as_mut(), self.tx.as_ref()) {
+            // Página já entregue mas descartada pelo LRU: pede de novo.
+            for p in [m.page, m.page + 1] {
+                if cab.take_dropped(manual_page_id(&m.sha1, p)) {
+                    m.requested.remove(&p);
+                }
+            }
             if m.pages > 0 && !m.requested.contains(&m.page) {
                 m.requested.insert(m.page);
                 let _ = tx.send(m.page);
@@ -4252,7 +4265,14 @@ impl ShelfArt {
     /// Pede a miniatura (512 px) de `kind` para `e`, se a imagem ainda não
     /// está no cabinet e não foi tentada nesta visita. `true` = pediu.
     fn request(&mut self, cab: &Cabinet, id: u64, kind: ArtKind, e: &CatalogEntry) -> bool {
-        if cab.has_image(id) || !self.tried.insert((kind, e.rom.sha1.clone())) {
+        if cab.has_image(id) {
+            return false;
+        }
+        // Descartada pelo LRU depois de carregada: vale pedir de novo.
+        if cab.take_dropped(id) {
+            self.tried.remove(&(kind, e.rom.sha1.clone()));
+        }
+        if !self.tried.insert((kind, e.rom.sha1.clone())) {
             return false;
         }
         self.send(id, kind, e, 512);
@@ -4294,7 +4314,7 @@ impl ShelfArt {
     fn drain(&self, cab: &mut Cabinet) {
         for (id, img) in self.rx.try_iter().take(4) {
             if let Some(art) = img {
-                cab.set_prepared_image(id, art);
+                cab.set_prepared_lru_image(id, art);
             }
         }
     }

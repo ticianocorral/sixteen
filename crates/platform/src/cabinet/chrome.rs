@@ -58,7 +58,7 @@ pub(super) const OSD_GREEN: (u8, u8, u8) = (60, 230, 70);
 /// manda; sem ela registrada, nada a fazer.
 pub(super) fn draw_brand_logo(
     canvas: &mut WindowCanvas,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     screen: Rect,
     out_h: u32,
 ) {

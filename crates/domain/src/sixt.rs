@@ -30,6 +30,26 @@ const MAX_INDEX: usize = 4 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const MAX_ROM: u64 = 32 * 1024 * 1024;
 const MAX_BLOCK: u64 = 512 * 1024 * 1024;
+/// Teto do conteúdo descomprimido por tipo de bloco. Um bloco zstd de poucos
+/// KB pode declarar centenas de MB; sem isto um `.sixt` hostil derrubaria o
+/// app por falta de memória (as capas são lidas em threads da estante).
+const MAX_SMALL_BLOCK: u64 = 1024 * 1024; // manifest, config
+const MAX_ART_BLOCK: u64 = 32 * 1024 * 1024; // cartucho
+const MAX_ASSET_BLOCK: u64 = 128 * 1024 * 1024; // manual.pdf, fotos, trilha
+/// Soma de todos os blocos descomprimidos de um arquivo.
+const MAX_TOTAL_RAW: u64 = 1024 * 1024 * 1024;
+/// Reserva inicial do buffer de saída; cresce conforme o zstd entrega.
+const INITIAL_RESERVE: u64 = 1024 * 1024;
+
+/// O maior conteúdo descomprimido aceito para um bloco do tipo `kind`.
+fn max_raw(kind: Kind) -> u64 {
+    match kind {
+        Kind::Manifest | Kind::Config => MAX_SMALL_BLOCK,
+        Kind::Rom => MAX_ROM,
+        Kind::Cover => MAX_ART_BLOCK,
+        Kind::Asset => MAX_ASSET_BLOCK,
+    }
+}
 /// Nível do zstd: o arquivo é montado uma vez e lido sempre.
 const ZSTD_LEVEL: i32 = 19;
 
@@ -167,6 +187,7 @@ fn parse_index(idx: &[u8], file_len: u64) -> Result<Vec<Entry>, SixtError> {
     }
     let mut out = Vec::with_capacity(count);
     let mut i = 4;
+    let mut total_raw: u64 = 0;
     for _ in 0..count {
         let head = idx.get(i..i + 4).ok_or(bad("índice curto"))?;
         let kind = Kind::from_code(head[0]).ok_or(bad("tipo de bloco desconhecido"))?;
@@ -194,6 +215,10 @@ fn parse_index(idx: &[u8], file_len: u64) -> Result<Vec<Entry>, SixtError> {
             .ok_or(bad("bloco fora do arquivo"))?;
         if end > file_len || stored_len > MAX_BLOCK || raw_len > MAX_BLOCK {
             return Err(bad("bloco fora do arquivo"));
+        }
+        total_raw = total_raw.saturating_add(raw_len);
+        if total_raw > MAX_TOTAL_RAW {
+            return Err(bad("conteúdo descomprimido grande demais"));
         }
         out.push(Entry {
             kind,
@@ -272,6 +297,9 @@ impl Sixt {
 
     /// O conteúdo de `entry`, descomprimido e conferido pelo CRC32.
     pub fn read(&self, entry: &Entry) -> Result<Vec<u8>, SixtError> {
+        if entry.raw_len > max_raw(entry.kind) {
+            return Err(SixtError::Malformed("bloco grande demais para o tipo"));
+        }
         let mut f = File::open(&self.path)?;
         f.seek(SeekFrom::Start(entry.offset))?;
         let mut stored = vec![0u8; entry.stored_len as usize];
@@ -279,7 +307,7 @@ impl Sixt {
         let raw = match entry.compression {
             Compression::None => stored,
             Compression::Zstd => {
-                let mut out = Vec::with_capacity(entry.raw_len as usize);
+                let mut out = Vec::with_capacity(entry.raw_len.min(INITIAL_RESERVE) as usize);
                 zstd::stream::read::Decoder::new(&stored[..])?
                     .take(entry.raw_len + 1)
                     .read_to_end(&mut out)
@@ -412,6 +440,9 @@ impl Builder {
     pub fn asset(&mut self, name: &str, bytes: Vec<u8>) -> Result<&mut Self, SixtError> {
         if !valid_name(name) {
             return Err(SixtError::Malformed("nome de asset inválido"));
+        }
+        if bytes.len() as u64 > MAX_ASSET_BLOCK {
+            return Err(SixtError::Malformed("asset passa de 128 MB"));
         }
         self.assets.retain(|(n, _)| n != name);
         self.assets.push((name.to_string(), bytes));
@@ -652,5 +683,23 @@ mod tests {
         // Trocar um asset não duplica.
         b.asset("manual/001.jpg", vec![1]).unwrap();
         assert_eq!(b.assets.len(), 1);
+    }
+
+    #[test]
+    fn oversized_block_is_refused_before_inflating() {
+        // 2 MB de zeros viram poucos bytes em zstd, mas passam do teto de
+        // 1 MB do bloco de config: a leitura recusa sem descomprimir.
+        let dir = tmp("bomb");
+        let path = dir.join("bomb.sixt");
+        let mut b = Builder::new(&rom(), "g.sfc").unwrap();
+        b.config(vec![0u8; 2 * 1024 * 1024]);
+        b.write(&path).unwrap();
+        let s = Sixt::open(&path).unwrap();
+        assert!(matches!(
+            s.read(s.find(Kind::Config).unwrap()),
+            Err(SixtError::Malformed(_))
+        ));
+        // O resto do arquivo continua legível.
+        assert_eq!(s.rom().unwrap(), rom());
     }
 }

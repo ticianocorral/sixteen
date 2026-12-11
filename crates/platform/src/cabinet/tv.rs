@@ -118,7 +118,7 @@ struct Burn {
     last: Instant,
     /// Os pixels RGBA do fantasma, reaproveitados entre as atualizações.
     rgba: Vec<u8>,
-    tex: Option<Texture>,
+    tex: Option<super::Tex>,
     /// Há desgaste visível? (sem nada, nem desenha.)
     visible: bool,
 }
@@ -562,7 +562,7 @@ impl Cabinet {
                 tex.set_blend_mode(BlendMode::Blend);
                 tex.set_scale_mode(SdlScaleMode::Linear);
                 let _ = tex.update(None, &burn.rgba, BURN_W * 4);
-                burn.tex = Some(tex);
+                burn.tex = Some(super::Tex::new(tex));
             }
         }
     }
@@ -589,7 +589,7 @@ impl TvExtras {
                 .burn
                 .as_ref()
                 .filter(|b| b.visible && tv_on)
-                .and_then(|b| b.tex.as_ref()),
+                .and_then(|b| b.tex.as_deref()),
             menu: self.menu.filter(|_| tv_on).map(|(i, _)| (i, self.picture)),
         }
     }

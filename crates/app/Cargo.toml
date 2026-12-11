@@ -27,6 +27,12 @@ path = "src/bin/sixt.rs"
 name = "migrar-2"
 path = "src/bin/migrar_2.rs"
 
+# Ferramenta de desenvolvimento: gera/usa a chave que assina os releases do
+# auto-update. Não entra em nenhum pacote.
+[[bin]]
+name = "chave-update"
+path = "src/bin/chave_update.rs"
+
 # Regressão visual (golden images) — harness próprio: roda na thread
 # principal, que o SDL exige. Ver crates/app/tests/visual/main.rs.
 [[test]]
@@ -53,6 +59,8 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 lopdf = "0.42"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 pdfium-render = { version = "0.9.4", features = ["image_api"] }
+ed25519-dalek = "3"
+getrandom = "0.2"
 
 [dev-dependencies]
 # Ler os BMPs que o SDL grava nas capturas (a regressão visual).
