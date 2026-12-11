@@ -14,10 +14,6 @@ use sixteen_platform::tr;
 
 const RELEASES_API: &str = "https://api.github.com/repos/ticianocorral/sixteen/releases/latest";
 
-/// HEAD of the snes9x core's own repo — the same identifier a core embeds
-/// in its `library_version` ("1.63 fae2fea" is upstream version + commit).
-const SNES9X_COMMIT_API: &str = "https://api.github.com/repos/libretro/snes9x/commits/HEAD";
-
 /// What's worth telling the player about at startup — `idle::run` only ever
 /// receives one of these when there's actually something to say (see
 /// `check`), so both fields are never "empty" at once.
@@ -27,13 +23,11 @@ pub struct UpdateNotice {
     /// revision: "quando for update do app mostrar o changelog e o botão
     /// de atualizar").
     pub app_update: Option<AppUpdate>,
-    /// Whether the installed snes9x core was built from a commit older than
-    /// `libretro/snes9x` HEAD. The core itself reports the commit it was
-    /// built from in `library_version`, so this works no matter how the
-    /// core got installed — and it only ever lights up when upstream
-    /// actually moved (plan revision: "faz do commit mesmo" — the previous
-    /// ETag-of-the-zip check flagged the buildbot's nightly recompiles, so
-    /// the arrow lit daily with nothing new to install).
+    /// O core instalado não é o build homologado desta release — o que o
+    /// botão de update do core instala. Comparado pelo SHA-256 do binário,
+    /// então atualizar sempre apaga a seta. (Já acendeu todo dia duas vezes:
+    /// pelo ETag do nightly e, depois, pelo commit contra o HEAD do
+    /// upstream, que o download fixo nunca alcança.)
     pub core_stale: bool,
 }
 
@@ -64,40 +58,13 @@ pub fn running_under_flatpak() -> bool {
     std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists()
 }
 
-/// `true` if the installed core was built from a commit older than
-/// `libretro/snes9x` HEAD — `false` when the core doesn't report its commit
-/// (no core at all, or a build without the hex suffix) or on any network
-/// hiccup, never a false "yes" from a fluke.
+/// O core instalado não é o build homologado que a seta instalaria — ver
+/// [`crate::core_update::differs_from_homologated`]. Sem rede: o update do
+/// core é sempre o build fixo desta release, não o HEAD do upstream.
 fn core_is_stale(core_dir: &Path) -> bool {
-    let core_path = core_dir.join(crate::core_update::core_file_name());
-    let Some(installed) = crate::core_update::core_commit(&core_path) else {
-        return false;
-    };
-    let Some(head) = latest_snes9x_commit() else {
-        return false;
-    };
-    installed != head
-}
-
-/// `libretro/snes9x` HEAD as a short lowercase sha — the exact identifier a
-/// core embeds in its `library_version`. `None` on any network/parse hiccup.
-fn latest_snes9x_commit() -> Option<String> {
-    let resp = agent()
-        .get(SNES9X_COMMIT_API)
-        .set("User-Agent", "sixteen-update-check")
-        .call()
-        .ok()?;
-    let head: GhCommit = read_json(resp)?;
-    let short = head.sha.get(..7)?;
-    short
-        .chars()
-        .all(|c| c.is_ascii_hexdigit())
-        .then(|| short.to_ascii_lowercase())
-}
-
-#[derive(Deserialize)]
-struct GhCommit {
-    sha: String,
+    crate::core_update::differs_from_homologated(
+        &core_dir.join(crate::core_update::core_file_name()),
+    )
 }
 
 #[derive(Deserialize)]
@@ -696,16 +663,6 @@ mod tests {
     fn hits_the_real_github_api() {
         assert!(newer_release("0.0.0").is_some());
         assert!(newer_release("999.0.0").is_none());
-    }
-
-    /// Same shape as `hits_the_real_github_api`:
-    /// `cargo test -p sixteen-app --lib -- --ignored hits_the_real_snes9x_commit_api`.
-    #[test]
-    #[ignore]
-    fn hits_the_real_snes9x_commit_api() {
-        let head = latest_snes9x_commit().expect("HEAD do libretro/snes9x");
-        assert_eq!(head.len(), 7);
-        assert!(head.chars().all(|c| c.is_ascii_hexdigit()));
     }
 
     fn gh(name: &str, url: &str, digest: Option<&str>) -> GhAsset {

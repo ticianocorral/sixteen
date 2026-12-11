@@ -136,24 +136,25 @@ pub fn default_core_path() -> Option<std::path::PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// The commit suffix of a core's `library_version` — "1.63 fae2fea" →
-/// "fae2fea" (lowercase). The libretro buildbot embeds the snes9x commit it
-/// built from; a version string without a trailing hex chunk ("1.63",
-/// "1.62.3") reports no commit.
-pub fn commit_from_version(version: &str) -> Option<String> {
-    let last = version.split_whitespace().next_back()?;
-    let looks_like_sha =
-        (7..=40).contains(&last.len()) && last.chars().all(|c| c.is_ascii_hexdigit());
-    looks_like_sha.then(|| last.to_ascii_lowercase())
-}
-
-/// The commit the core at `core_path` was built from — `None` if it doesn't
-/// load or doesn't report one. Like `nameplate_text`, this `Core::load`s
-/// (no `retro_init`), so it's read-only and cheap; safe to call from a
-/// background thread (`update_check` does).
-pub fn core_commit(core_path: &std::path::Path) -> Option<String> {
-    let core = sixteen_emulation::Core::load(core_path).ok()?;
-    commit_from_version(core.system_version())
+/// O core em `core_path` é diferente do build homologado desta release?
+/// É o que acende a seta de update do core. Compara o SHA-256 do binário
+/// com `CORE_ASSETS`: o download instala exatamente esse build, então
+/// clicar na seta sempre a apaga.
+///
+/// Antes comparava o commit do core com o HEAD do `libretro/snes9x`. Isso
+/// fazia sentido quando o download vinha do nightly do buildbot; desde que
+/// ele vem do tag fixo (`CORE_ASSET_TAG`), qualquer commit novo no upstream
+/// acendia a seta para sempre — o "update" reinstalava o mesmo build.
+/// `false` sem core instalado ou onde não há build homologada.
+pub fn differs_from_homologated(core_path: &Path) -> bool {
+    let Some(expected) = core_expected_sha256() else {
+        return false;
+    };
+    let Ok(bytes) = std::fs::read(core_path) else {
+        return false;
+    };
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(&bytes)) != expected
 }
 
 /// Download `url` and unzip the core into `dest_dir/core_file_name()`,
@@ -299,6 +300,24 @@ mod tests {
     }
 
     #[test]
+    fn stale_only_when_installed_core_is_not_the_homologated_build() {
+        let dir = std::env::temp_dir().join(format!("sixteen-core-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = dir.join(core_file_name());
+        // Sem core instalado: nada a avisar (o setup cuida disso).
+        assert!(!differs_from_homologated(&core));
+        // Um core qualquer (manual, de outra versão): a seta acende onde há
+        // build homologada para trocar por ela.
+        std::fs::write(&core, b"outro core").unwrap();
+        assert_eq!(
+            differs_from_homologated(&core),
+            core_expected_sha256().is_some()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn core_url_uses_the_pinned_asset_tag() {
         let Some(url) = core_download_url() else {
             return;
@@ -326,24 +345,5 @@ mod tests {
         try_download(&url, &dir, &tx).unwrap();
         assert!(dir.join(core_file_name()).is_file());
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn commit_from_version_extracts_the_build_commit() {
-        assert_eq!(
-            commit_from_version("1.63 fae2fea").as_deref(),
-            Some("fae2fea")
-        );
-        assert_eq!(
-            commit_from_version("Snes9x 1.63 FAE2FEA").as_deref(),
-            Some("fae2fea")
-        );
-        assert_eq!(
-            commit_from_version("1.63 0123456789abcdef0123456789abcdef0123abcd").as_deref(),
-            Some("0123456789abcdef0123456789abcdef0123abcd")
-        );
-        assert_eq!(commit_from_version("1.63"), None);
-        assert_eq!(commit_from_version("1.62.3"), None);
-        assert_eq!(commit_from_version(""), None);
     }
 }
