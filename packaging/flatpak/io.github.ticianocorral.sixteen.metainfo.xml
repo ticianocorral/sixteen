@@ -118,6 +118,14 @@
     <category>Emulator</category>
   </categories>
   <releases>
+    <release version="2.0.0" date="2026-12-11">
+      <description>
+        <p>Every game is now a single .sixt file holding the ROM, box,
+        cartridge art, manual and screenshots; saves stay outside.</p>
+        <p>Signed updates, lower memory use on the shelf and in the manual
+        reader, and the core update arrow no longer lights up every day.</p>
+      </description>
+    </release>
     <release version="1.3.3" date="2026-10-25">
       <description>
         <p>New Library screen: magazines and manuals as PDFs on the TV

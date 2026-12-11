@@ -25,7 +25,7 @@ of boxed games — all driven by gamepad or mouse, on macOS, Windows, Linux and
 the Steam Deck.
 
 > [!NOTE]
-> **2.0 is in beta.** Every game is now a single `.sixt` file. 1.x libraries
+> **2.0 is out.** Every game is now a single `.sixt` file. 1.x libraries
 > keep working as they are — see [Coming from 1.x](#coming-from-1x).
 
 SixteeN is **not a new emulator**: snes9x (the libretro core) runs the games,

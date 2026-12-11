@@ -25,8 +25,8 @@ body:
     id: version
     attributes:
       label: SixteeN version
-      description: The version in the release file name (e.g. `SixteeN-2.0.0-beta-macos.dmg`). Each `crash.log` entry also starts with it (`--- SixteeN (unix ...) v2.0.0-beta`).
-      placeholder: "2.0.0-beta"
+      description: The version in the release file name (e.g. `SixteeN-2.0.0-macos.dmg`). Each `crash.log` entry also starts with it (`--- SixteeN (unix ...) v2.0.0`).
+      placeholder: "2.0.0"
     validations:
       required: true
   - type: dropdown
