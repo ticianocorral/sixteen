@@ -9,7 +9,6 @@ description = "Dynamic libretro core loader and run loop. Knows nothing about th
 
 [dependencies]
 libloading.workspace = true
-log.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

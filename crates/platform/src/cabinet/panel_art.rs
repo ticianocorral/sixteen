@@ -6,7 +6,7 @@ use super::*;
 /// offset into the 2D screen buffer — for cabinet furniture and panel art.
 pub(super) fn draw_image_absolute(
     canvas: &mut WindowCanvas,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     id: u64,
     x: i32,
     y: i32,
@@ -144,7 +144,7 @@ pub(super) fn panel_cartridge_rects(
 /// line where a cartridge crosses into the console.
 pub(super) fn draw_slot_furniture(
     canvas: &mut WindowCanvas,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     block: Rect,
 ) -> Rect {
     let fill = |canvas: &mut WindowCanvas, color: (u8, u8, u8), r: Rect| {
@@ -225,7 +225,7 @@ pub(super) fn draw_slot_furniture(
 /// `has_cartridge`.
 pub(super) fn draw_panel_slot(
     canvas: &mut WindowCanvas,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     block: Rect,
     t: f32,
     ejecting: bool,

@@ -126,7 +126,7 @@ fn ellipsize(s: &str, max: usize) -> String {
 pub(super) fn draw_panel(
     canvas: &mut WindowCanvas,
     font: &mut Texture,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     panel: Option<&PanelInfo>,
     rect: Rect,
     session: Duration,
@@ -708,7 +708,7 @@ pub(super) fn draw_settings_panel(
 pub(super) fn draw_shelf_panel(
     canvas: &mut WindowCanvas,
     font: &mut Texture,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     panel: Option<&ShelfPanelInfo>,
     rect: Rect,
 ) -> Vec<(ShelfButton, Rect)> {
@@ -1083,7 +1083,7 @@ pub(super) fn draw_text_centered_absolute(
 pub(super) fn draw_panel_block(
     canvas: &mut WindowCanvas,
     font: &mut Texture,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     x: i32,
     cy: i32,
     inner_w: u32,

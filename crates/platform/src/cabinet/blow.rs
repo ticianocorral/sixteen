@@ -184,7 +184,7 @@ struct Mouth {
 pub(super) fn draw_blow_scene(
     canvas: &mut WindowCanvas,
     font: &mut Texture,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     screen: Rect,
     panel: Rect,
     scene: &BlowScene,
@@ -208,7 +208,7 @@ pub(super) fn draw_blow_scene(
 fn draw_cartridge(
     canvas: &mut WindowCanvas,
     font: &mut Texture,
-    images: &HashMap<u64, ImgTex>,
+    images: &ImageMap,
     screen: Rect,
     panel: Rect,
     scene: &BlowScene,

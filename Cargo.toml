@@ -36,3 +36,13 @@ opt-level = 2
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Binários distribuídos. LTO + uma unidade de codegen: alguns % no caminho
+# por frame em Rust (rf, prepare_art, áudio) e binário menor. As tabelas de
+# linha ficam para o crash.log continuar com backtrace legível — por isso
+# nada de `strip`. E nada de `panic = "abort"`: hoje um pânico num worker
+# de decodificação derruba só aquela thread, não o app.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"

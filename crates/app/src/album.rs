@@ -53,8 +53,15 @@ const UPLOADS_PER_FRAME: usize = 4;
 /// Prefixo dos ids de textura do álbum — longe dos ids de capa (SHA1).
 const ID_BASE: u64 = 0xA1B0_0000_0000_0000;
 
-fn print_id(index: usize) -> u64 {
-    ID_BASE | index as u64
+/// O id da textura de um print: caminho + mtime, não a posição na lista —
+/// um print novo desloca os índices, e o id por índice mostrava a miniatura
+/// de outro print. Um print regravado (mtime novo) ganha id novo.
+fn print_id(p: &Print) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    p.path.hash(&mut h);
+    p.mtime.hash(&mut h);
+    ID_BASE | (h.finish() & 0x0000_FFFF_FFFF_FFFF)
 }
 
 // ---------------------------------------------------------------------
@@ -420,9 +427,16 @@ impl Loader {
         }
     }
 
-    fn request(&mut self, cab: &Cabinet, index: usize, p: &Print) {
-        let id = print_id(index);
-        if cab.has_image(id) || !self.asked.insert(id) {
+    fn request(&mut self, cab: &Cabinet, p: &Print) {
+        let id = print_id(p);
+        if cab.has_image(id) {
+            return;
+        }
+        // Descartado pelo LRU: pede de novo.
+        if cab.take_dropped(id) {
+            self.asked.remove(&id);
+        }
+        if !self.asked.insert(id) {
             return;
         }
         let _ = self.tx.send((id, p.path.clone()));
@@ -431,7 +445,7 @@ impl Loader {
     fn drain(&mut self, cab: &mut Cabinet) {
         for (id, img) in self.rx.try_iter().take(UPLOADS_PER_FRAME) {
             match img {
-                Some(art) => cab.set_prepared_image(id, art),
+                Some(art) => cab.set_prepared_lru_image(id, art),
                 None => {
                     self.failed.insert(id);
                 }
@@ -514,7 +528,6 @@ fn draw_polaroid(
     d: &mut Screen,
     r: Rect,
     photo: Rect,
-    index: usize,
     p: &Print,
     (failed, big, selected): (bool, bool, bool),
 ) {
@@ -526,7 +539,7 @@ fn draw_polaroid(
     d.fill(x, y, w, h, PAPER);
     let (px, py, pw, ph) = photo;
     d.fill(px, py, pw, ph, (16, 16, 20, 255));
-    let id = print_id(index);
+    let id = print_id(p);
     if d.has_image(id) {
         d.image_fit(id, px, py, pw, ph);
     } else {
@@ -593,9 +606,12 @@ fn draw_grid(d: &mut Screen, st: &AlbumState, lay: &Layout, failed: &HashSet<u64
             d,
             lay.polaroid(row, col),
             lay.photo(row, col),
-            pi,
             &st.prints[pi],
-            (failed.contains(&print_id(pi)), false, n == st.cursor),
+            (
+                failed.contains(&print_id(&st.prints[pi])),
+                false,
+                n == st.cursor,
+            ),
         );
     }
     // Barra de rolagem fina quando há mais linhas que cabem.
@@ -619,7 +635,7 @@ fn draw_view(d: &mut Screen, st: &AlbumState, failed: &HashSet<u64>) {
     let (left, right, area) = view_rects(w, h);
     // Polaroide grande: a foto toma a maior área 4:3 (ou a proporção real).
     let (ax, ay, aw, ah) = area;
-    let (iw, ih) = d.image_size(print_id(pi)).unwrap_or((4, 3));
+    let (iw, ih) = d.image_size(print_id(p)).unwrap_or((4, 3));
     let strip = BORDER + 60;
     let max_pw = aw as i32 - BORDER * 2;
     let max_ph = ah as i32 - strip - BORDER;
@@ -635,9 +651,8 @@ fn draw_view(d: &mut Screen, st: &AlbumState, failed: &HashSet<u64>) {
         d,
         (rx, ry, rw as u32, rh as u32),
         (rx + BORDER, ry + BORDER, pw as u32, ph as u32),
-        pi,
         p,
-        (failed.contains(&print_id(pi)), true, false),
+        (failed.contains(&print_id(p)), true, false),
     );
     // Posição "n / total" no canto da faixa.
     let pos = format!("{} / {}", st.cursor + 1, vis.len());
@@ -724,7 +739,7 @@ fn request_visible(st: &AlbumState, lay: &Layout, loader: &mut Loader, cab: &Cab
         );
     }
     for i in want {
-        loader.request(cab, i, &st.prints[i]);
+        loader.request(cab, &st.prints[i]);
     }
 }
 

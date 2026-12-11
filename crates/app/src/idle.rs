@@ -148,7 +148,12 @@ impl ConsoleManual {
                     page, w, h, rgba, ..
                 } => {
                     if w > 0 {
-                        cab.set_image(crate::shelf::manual_page_id(self.key, page), w, h, &rgba);
+                        cab.set_lru_image(
+                            crate::shelf::manual_page_id(self.key, page),
+                            w,
+                            h,
+                            &rgba,
+                        );
                     } else {
                         log::warn!("console manual: page {page} didn't render");
                     }
@@ -156,6 +161,10 @@ impl ConsoleManual {
             }
         }
         for page in [self.page, self.page + 1] {
+            // Descartada pelo LRU depois de entregue: pede de novo.
+            if cab.take_dropped(crate::shelf::manual_page_id(self.key, page)) {
+                self.requested.remove(&page);
+            }
             // Página já em textura (de uma abertura anterior): não renderiza
             // de novo.
             if self.pages > 0
@@ -165,6 +174,13 @@ impl ConsoleManual {
             {
                 let _ = self.tx.send(page);
             }
+        }
+    }
+
+    /// Libera as texturas das páginas (até ~20 MB cada) ao fechar.
+    fn release(&self, cab: &mut Cabinet) {
+        for page in 1..=self.pages {
+            cab.remove_image(crate::shelf::manual_page_id(self.key, page));
         }
     }
 
@@ -780,6 +796,7 @@ pub fn run(
                 }
             }
             if close {
+                man.release(cab);
                 console_manual = None;
             } else {
                 man.poll(cab);
