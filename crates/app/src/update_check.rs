@@ -156,8 +156,30 @@ fn parse_sha256_digest(digest: &str) -> Option<String> {
 
 /// O asset do release para a plataforma em que roda — `-macos.dmg`,
 /// `-linux-*.AppImage` ou `-win.zip` pelo nome (o CI publica exatamente
-/// esses sufixos).
-fn asset_for_platform(assets: &[GhAsset]) -> Option<UpdateAsset> {
+/// esses sufixos) — com o hash tirado do `SHA256SUMS` ASSINADO
+/// ([`crate::update_sig`]). `version` é a da tag (sem `v`): o nome do
+/// pacote tem de trazê-la, senão um release antigo (assinado de verdade)
+/// poderia ser servido sob uma tag nova — downgrade. `fetch` baixa um
+/// asset pequeno do release (os testes trocam pela memória).
+fn asset_for_platform(
+    assets: &[GhAsset],
+    version: &str,
+    fetch: impl Fn(&str) -> Option<Vec<u8>>,
+) -> Option<UpdateAsset> {
+    asset_for_platform_with(
+        assets,
+        version,
+        crate::update_sig::embedded_key().as_ref(),
+        fetch,
+    )
+}
+
+fn asset_for_platform_with(
+    assets: &[GhAsset],
+    version: &str,
+    key: Option<&ed25519_dalek::VerifyingKey>,
+    fetch: impl Fn(&str) -> Option<Vec<u8>>,
+) -> Option<UpdateAsset> {
     let (needle, ext): (&str, &str) = if cfg!(target_os = "macos") {
         ("-macos", ".dmg")
     } else if cfg!(target_os = "linux") {
@@ -168,9 +190,10 @@ fn asset_for_platform(assets: &[GhAsset]) -> Option<UpdateAsset> {
         // ajuda; a tela de update manda para a página de releases.
         return None;
     };
+    let prefix = format!("SixteeN-{version}{needle}");
     let a = assets
         .iter()
-        .find(|a| a.name.contains(needle) && a.name.ends_with(ext))?;
+        .find(|a| a.name.starts_with(&prefix) && a.name.ends_with(ext))?;
     if !is_release_url(&a.browser_download_url) {
         log::warn!(
             "update: asset fora do repositório, ignorado: {}",
@@ -178,12 +201,40 @@ fn asset_for_platform(assets: &[GhAsset]) -> Option<UpdateAsset> {
         );
         return None;
     }
-    // Sem o hash publicado não há como conferir o que chegou — o update
-    // não é oferecido (baixar à mão continua possível).
-    let Some(sha256) = a.digest.as_deref().and_then(parse_sha256_digest) else {
-        log::warn!("update: asset {} sem digest sha256, ignorado", a.name);
+    // Fail-closed: sem chave embutida, sem SHA256SUMS assinado ou sem o
+    // pacote nele, nada é oferecido (baixar à mão continua possível).
+    let Some(key) = key else {
+        log::warn!("update: nenhuma chave de assinatura embutida — update automático desligado");
         return None;
     };
+    let small = |name: &str| -> Option<Vec<u8>> {
+        let asset = assets.iter().find(|x| x.name == name)?;
+        if !is_release_url(&asset.browser_download_url) {
+            return None;
+        }
+        fetch(&asset.browser_download_url)
+            .filter(|b| b.len() as u64 <= crate::update_sig::MAX_SUMS_LEN)
+    };
+    let (Some(sums), Some(sig)) = (small("SHA256SUMS"), small("SHA256SUMS.sig")) else {
+        log::warn!("update: release sem SHA256SUMS/.sig — ignorado");
+        return None;
+    };
+    let sig = String::from_utf8_lossy(&sig);
+    if !crate::update_sig::verify(key, &sums, &sig) {
+        log::warn!("update: assinatura do SHA256SUMS não confere — ignorado");
+        return None;
+    }
+    let Some(sha256) = crate::update_sig::hash_for(&String::from_utf8_lossy(&sums), &a.name) else {
+        log::warn!("update: {} fora do SHA256SUMS assinado — ignorado", a.name);
+        return None;
+    };
+    // O digest da API, quando vem, tem de concordar com o assinado.
+    if let Some(api) = a.digest.as_deref().and_then(parse_sha256_digest) {
+        if api != sha256 {
+            log::warn!("update: digest da API diverge do SHA256SUMS assinado — ignorado");
+            return None;
+        }
+    }
     Some(UpdateAsset {
         url: a.browser_download_url.clone(),
         sha256,
@@ -206,11 +257,30 @@ fn newer_release(current: &str) -> Option<AppUpdate> {
     if parse_version(tag) <= parse_version(current) {
         return None;
     }
+    let asset_url = asset_for_platform(&release.assets, tag, fetch_small);
     Some(AppUpdate {
         tag: release.tag_name,
         changelog: release.body,
-        asset_url: asset_for_platform(&release.assets),
+        asset_url,
     })
+}
+
+/// Um asset pequeno do release (o `SHA256SUMS` e a `.sig`), com teto de
+/// [`crate::update_sig::MAX_SUMS_LEN`] — um a mais que o teto, para o
+/// chamador ver que passou.
+fn fetch_small(url: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let resp = agent()
+        .get(url)
+        .set("User-Agent", "sixteen-update-check")
+        .call()
+        .ok()?;
+    let mut buf = Vec::new();
+    resp.into_reader()
+        .take(crate::update_sig::MAX_SUMS_LEN + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    Some(buf)
 }
 
 /// JSON da API com teto de 4 MiB (o `into_json` do ureq 2 não tem limite).
@@ -732,35 +802,137 @@ mod tests {
         assert_eq!(parse_sha256_digest(&format!("sha1:{hex}")), None);
     }
 
-    #[test]
-    fn update_asset_needs_repo_origin_and_digest() {
-        let (name, ext) = if cfg!(target_os = "macos") {
-            ("SixteeN-9.9.9-macos", ".dmg")
-        } else if cfg!(target_os = "linux") {
-            ("SixteeN-9.9.9-linux-x86_64", ".AppImage")
-        } else {
-            // Windows não oferece update automático.
-            let url = format!("{RELEASE_DOWNLOAD_PREFIX}v9.9.9/SixteeN-9.9.9-windows-x86_64.zip");
-            let digest = format!("sha256:{}", "a".repeat(64));
-            assert!(asset_for_platform(&[gh(
-                "SixteeN-9.9.9-windows-x86_64.zip",
-                &url,
-                Some(&digest)
-            )])
-            .is_none());
-            return;
-        };
-        let file = format!("{name}{ext}");
-        let good_url = format!("{RELEASE_DOWNLOAD_PREFIX}v9.9.9/{file}");
-        let digest = format!("sha256:{}", "a".repeat(64));
+    /// Um release falso: o pacote da plataforma, `SHA256SUMS` com o hash
+    /// dele e a `.sig` feita por `seed`. `fetch` serve os dois pequenos.
+    struct FakeRelease {
+        file: String,
+        assets: Vec<GhAsset>,
+        files: std::collections::HashMap<String, Vec<u8>>,
+    }
 
-        let ok = asset_for_platform(&[gh(&file, &good_url, Some(&digest))]).unwrap();
-        assert_eq!(ok.url, good_url);
-        assert_eq!(ok.sha256, "a".repeat(64));
-        // Sem digest, ou de outro lugar: nada é oferecido.
-        assert!(asset_for_platform(&[gh(&file, &good_url, None)]).is_none());
-        let evil = format!("https://example.com/{file}");
-        assert!(asset_for_platform(&[gh(&file, &evil, Some(&digest))]).is_none());
+    const PKG_HASH: &str = "a";
+
+    fn fake_release(version: &str, sums: Option<String>, seed: u8) -> FakeRelease {
+        let suffix = if cfg!(target_os = "macos") {
+            "-macos.dmg"
+        } else {
+            "-linux-x86_64.AppImage"
+        };
+        let file = format!("SixteeN-{version}{suffix}");
+        let url = |n: &str| format!("{RELEASE_DOWNLOAD_PREFIX}v{version}/{n}");
+        let sums = sums.unwrap_or_else(|| format!("{}  {file}\n", PKG_HASH.repeat(64)));
+        let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
+        let sig = crate::update_sig::sign_hex(&key, sums.as_bytes());
+        let digest = format!("sha256:{}", PKG_HASH.repeat(64));
+        let mut files = std::collections::HashMap::new();
+        files.insert(url("SHA256SUMS"), sums.into_bytes());
+        files.insert(url("SHA256SUMS.sig"), sig.into_bytes());
+        FakeRelease {
+            assets: vec![
+                gh(&file, &url(&file), Some(&digest)),
+                gh("SHA256SUMS", &url("SHA256SUMS"), None),
+                gh("SHA256SUMS.sig", &url("SHA256SUMS.sig"), None),
+            ],
+            file,
+            files,
+        }
+    }
+
+    fn pick(r: &FakeRelease, version: &str, key_seed: Option<u8>) -> Option<UpdateAsset> {
+        let key = key_seed.map(|s| ed25519_dalek::SigningKey::from_bytes(&[s; 32]).verifying_key());
+        asset_for_platform_with(&r.assets, version, key.as_ref(), |u| {
+            r.files.get(u).cloned()
+        })
+    }
+
+    #[test]
+    fn update_needs_a_signed_sums_file() {
+        if cfg!(windows) {
+            // Windows não oferece update automático.
+            let r = fake_release("9.9.9", None, 1);
+            assert!(pick(&r, "9.9.9", Some(1)).is_none());
+            return;
+        }
+        let r = fake_release("9.9.9", None, 1);
+        let ok = pick(&r, "9.9.9", Some(1)).expect("assinado pela chave certa");
+        assert!(ok.url.ends_with(&r.file));
+        assert_eq!(ok.sha256, PKG_HASH.repeat(64));
+
+        // Sem chave embutida, ou outra chave: nada.
+        assert!(pick(&r, "9.9.9", None).is_none());
+        assert!(pick(&r, "9.9.9", Some(2)).is_none());
+
+        // SHA256SUMS adulterado depois de assinado.
+        let mut bad = fake_release("9.9.9", None, 1);
+        let k = bad.assets[1].browser_download_url.clone();
+        bad.files.insert(
+            k,
+            format!("{}  {}\n", "b".repeat(64), bad.file).into_bytes(),
+        );
+        assert!(pick(&bad, "9.9.9", Some(1)).is_none());
+
+        // Sem a .sig no release.
+        let mut nosig = fake_release("9.9.9", None, 1);
+        nosig.assets.truncate(2);
+        assert!(pick(&nosig, "9.9.9", Some(1)).is_none());
+
+        // Assinado, mas sem o pacote dentro.
+        let other = fake_release("9.9.9", Some(format!("{}  outro.dmg\n", "a".repeat(64))), 1);
+        assert!(pick(&other, "9.9.9", Some(1)).is_none());
+
+        // Digest da API divergindo do assinado.
+        let mut diverge = fake_release("9.9.9", None, 1);
+        diverge.assets[0].digest = Some(format!("sha256:{}", "c".repeat(64)));
+        assert!(pick(&diverge, "9.9.9", Some(1)).is_none());
+
+        // Sem digest na API: o assinado basta.
+        let mut nodigest = fake_release("9.9.9", None, 1);
+        nodigest.assets[0].digest = None;
+        assert!(pick(&nodigest, "9.9.9", Some(1)).is_some());
+    }
+
+    #[test]
+    fn signed_old_release_under_a_new_tag_is_refused() {
+        if cfg!(windows) {
+            return;
+        }
+        // Os assets assinados da 1.9.0 servidos sob a tag v9.9.9: o nome do
+        // pacote não traz 9.9.9 — downgrade recusado.
+        let r = fake_release("1.9.0", None, 1);
+        assert!(pick(&r, "9.9.9", Some(1)).is_none());
+        assert!(pick(&r, "1.9.0", Some(1)).is_some());
+    }
+
+    #[test]
+    fn small_assets_must_come_from_the_repo() {
+        if cfg!(windows) {
+            return;
+        }
+        let mut r = fake_release("9.9.9", None, 1);
+        let evil = "https://example.com/SHA256SUMS".to_string();
+        let body = r.files[&r.assets[1].browser_download_url].clone();
+        r.files.insert(evil.clone(), body);
+        r.assets[1].browser_download_url = evil;
+        assert!(pick(&r, "9.9.9", Some(1)).is_none());
+        // E o próprio pacote também.
+        let mut r = fake_release("9.9.9", None, 1);
+        r.assets[0].browser_download_url = format!("https://example.com/{}", r.file);
+        assert!(pick(&r, "9.9.9", Some(1)).is_none());
+    }
+
+    #[test]
+    fn oversized_sums_file_is_refused() {
+        if cfg!(windows) {
+            return;
+        }
+        let r = fake_release("9.9.9", None, 1);
+        let big = {
+            let mut s = format!("{}  {}\n", PKG_HASH.repeat(64), r.file);
+            s.push_str(&"#".repeat(crate::update_sig::MAX_SUMS_LEN as usize));
+            s
+        };
+        let r = fake_release("9.9.9", Some(big), 1);
+        assert!(pick(&r, "9.9.9", Some(1)).is_none());
     }
 
     #[test]

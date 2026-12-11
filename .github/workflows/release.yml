@@ -268,6 +268,37 @@ jobs:
           sha256sum macos-dmg/*.dmg windows-zip/*.zip linux-appimage/*.AppImage \
             linux-flatpak/*.flatpak | sed 's#  .*/#  #' > SHA256SUMS
           cat SHA256SUMS
+      - name: Sign SHA256SUMS
+        # A assinatura ed25519 do SHA256SUMS é o que o auto-update confere
+        # (update_sig.rs): sem ela, nenhum app instalado aceita o pacote. A
+        # seed vem só pela env; antes de publicar, a assinatura é conferida
+        # contra a chave pública do repo (update_pubkey.txt) — uma chave
+        # trocada ou um secret errado param o release aqui, não nos usuários.
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          hexbin() { python3 -c 'import sys;sys.stdout.buffer.write(bytes.fromhex(sys.stdin.read().strip()))'; }
+          SEED="$(printf '%s' "$UPDATE_SIGNING_KEY" | tr -d ' \r\n')"
+          if ! [[ "$SEED" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::secret UPDATE_SIGNING_KEY ausente ou inválido (32 bytes em hex)"; exit 1
+          fi
+          PUB="$({ grep -v '^#' crates/app/src/update_pubkey.txt || true; } | tr -d ' \r\n')"
+          if ! [[ "$PUB" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::crates/app/src/update_pubkey.txt sem chave pública"; exit 1
+          fi
+          umask 077
+          KEY="$RUNNER_TEMP/update-key.der"
+          trap 'rm -f "$KEY"' EXIT
+          # Seed crua -> PKCS#8 DER de ed25519 (prefixo fixo + 32 bytes).
+          printf '302e020100300506032b657004220420%s' "$SEED" | hexbin > "$KEY"
+          openssl pkeyutl -sign -rawin -keyform DER -inkey "$KEY" \
+            -in SHA256SUMS -out "$RUNNER_TEMP/sums.sig"
+          printf '302a300506032b6570032100%s' "$PUB" | hexbin > "$RUNNER_TEMP/pub.der"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/pub.der" \
+            -in SHA256SUMS -sigfile "$RUNNER_TEMP/sums.sig"
+          python3 -c 'import sys;print(sys.stdin.buffer.read().hex())' \
+            < "$RUNNER_TEMP/sums.sig" > SHA256SUMS.sig
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -281,5 +312,5 @@ jobs:
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 \
             || gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --generate-notes
           gh release upload "$TAG" macos-dmg/*.dmg windows-zip/*.zip \
-            linux-appimage/*.AppImage linux-flatpak/*.flatpak SHA256SUMS \
+            linux-appimage/*.AppImage linux-flatpak/*.flatpak SHA256SUMS SHA256SUMS.sig \
             --repo "${{ github.repository }}" --clobber

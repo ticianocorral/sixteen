@@ -39,6 +39,7 @@ pub mod shelf;
 pub mod sixt_src;
 pub mod smoke;
 pub mod update_check;
+pub mod update_sig;
 
 use sixteen_platform::{Cabinet, Picture, TvSound};
 
