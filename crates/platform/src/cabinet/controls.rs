@@ -105,7 +105,7 @@ pub(super) fn dead_glass_rgba(w: u32, h: u32) -> Vec<u8> {
 /// sobrevive a um reset dos alvos do renderer.
 pub(super) struct DeadGlass {
     pub size: (u32, u32),
-    pub tex: Texture,
+    pub tex: super::Tex,
 }
 
 /// O que a fase do tubo manda desenhar NO VIDRO (`tv_phase`), como função

@@ -323,7 +323,6 @@ pub struct FrameRef<'a> {
 }
 
 pub struct Cabinet {
-    canvas: WindowCanvas,
     /// Streaming texture at the incoming frame's resolution (game path).
     src: Option<SrcTexture>,
     /// Cached CRT mesh; rebuilt only when the game rect resizes.
@@ -347,7 +346,7 @@ pub struct Cabinet {
     /// O sinal do canal 4 (rolagem, rasgos, quedas) entre quadros.
     rf: rf::RfDetune,
     /// 128 glyphs laid out horizontally, white on transparent (2D path).
-    font: Texture,
+    font: Tex,
     images: ImageMap,
     /// The current inner-screen rect (the tube opening).
     screen: Rect,
@@ -539,6 +538,9 @@ pub struct Cabinet {
     /// The top-left minimize button's rect drawn last frame —
     /// `hit_minimize_button` scans this.
     minimize_button: Rect,
+    /// O renderer. TEM que ser o último campo: os campos caem na ordem de
+    /// declaração, e toda [`Tex`] acima precisa ser destruída com ele vivo.
+    canvas: WindowCanvas,
 }
 
 /// One queued chin OSD block, with its expiry.
@@ -1038,7 +1040,7 @@ pub struct ShelfPanelInfo {
 }
 
 struct SrcTexture {
-    tex: Texture,
+    tex: Tex,
     w: u32,
     h: u32,
     format: PixelFormat,
@@ -1046,7 +1048,7 @@ struct SrcTexture {
 
 /// A plain RGBA texture kept at a known size.
 struct SizedTex {
-    tex: Texture,
+    tex: Tex,
     w: u32,
     h: u32,
 }
@@ -1068,8 +1070,49 @@ struct BezelMesh {
     key: (u32, u32, u32, u32),
 }
 
+/// Uma textura que é destruída no `Drop`.
+///
+/// Com a feature `unsafe_textures` do sdl3 a `Texture` crua NÃO se destrói
+/// sozinha — só junto com o renderer. Toda textura que o cabinet recria
+/// (render targets e streaming no resize, o atlas, as imagens, os alvos
+/// temporários das capturas) vazava a anterior até o app fechar.
+///
+/// Destruir exige o renderer pai vivo. Todas as `Tex` moram no `Cabinet`
+/// (ou em variáveis locais dos métodos dele), e o `canvas` é o ÚLTIMO campo
+/// do `Cabinet`: os campos caem na ordem de declaração, então toda `Tex`
+/// é destruída antes do renderer.
+pub(super) struct Tex(std::mem::ManuallyDrop<Texture>);
+
+impl Tex {
+    pub(super) fn new(tex: Texture) -> Self {
+        Self(std::mem::ManuallyDrop::new(tex))
+    }
+}
+
+impl std::ops::Deref for Tex {
+    type Target = Texture;
+    fn deref(&self) -> &Texture {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Tex {
+    fn deref_mut(&mut self) -> &mut Texture {
+        &mut self.0
+    }
+}
+
+impl Drop for Tex {
+    fn drop(&mut self) {
+        // SAFETY: a textura não é usada depois daqui (é tirada do
+        // ManuallyDrop uma vez só), e o renderer pai está vivo — ver o
+        // comentário do tipo sobre a ordem dos campos do `Cabinet`.
+        unsafe { std::mem::ManuallyDrop::take(&mut self.0).destroy() };
+    }
+}
+
 struct ImgTex {
-    tex: Texture,
+    tex: Tex,
     w: u32,
     h: u32,
     /// The opaque content's bounding box inside the texture, in texture
@@ -1104,13 +1147,8 @@ const LRU_BUDGET: u64 = 256 * 1024 * 1024;
 /// Uma imagem usada há menos que isto nunca é descartada (está na tela).
 const LRU_GRACE: Duration = Duration::from_secs(2);
 
-/// As texturas de imagem do cabinet, por id.
-///
-/// Com a feature `unsafe_textures` do sdl3 uma `Texture` NÃO é destruída
-/// no `Drop` — só junto com o renderer. Toda troca ou remoção passa por
-/// aqui e destrói a textura velha; antes, cada capa ampliada, página de
-/// manual ou redimensionamento do móvel vazava memória de vídeo até fechar
-/// o app.
+/// As texturas de imagem do cabinet, por id, com o LRU das descartáveis.
+/// Trocar ou remover solta a [`Tex`] velha, que se destrói.
 struct ImageMap {
     map: HashMap<u64, ImgTex>,
     lru_bytes: u64,
@@ -1161,14 +1199,11 @@ impl ImageMap {
         }
     }
 
+    /// Tira a textura da conta do LRU; o `Drop` da [`Tex`] a destrói.
     fn release(&mut self, old: ImgTex) {
         if old.lru {
             self.lru_bytes = self.lru_bytes.saturating_sub(old.bytes());
         }
-        // SAFETY: o `ImageMap` vive dentro do `Cabinet`, que é dono do
-        // canvas; o `Drop` do `Cabinet` esvazia o mapa antes de o canvas
-        // cair. Logo o renderer pai está vivo aqui.
-        unsafe { old.tex.destroy() };
     }
 
     /// Descarta as imagens LRU menos usadas até caber em `budget`,
@@ -1194,15 +1229,6 @@ impl ImageMap {
     /// `true` (uma vez) se `id` foi descartada desde que foi registrada.
     fn take_dropped(&self, id: u64) -> bool {
         self.dropped.borrow_mut().remove(&id)
-    }
-
-    fn clear(&mut self) {
-        for (_, old) in std::mem::take(&mut self.map) {
-            // SAFETY: ver `release` — chamado só do `Drop` do `Cabinet`,
-            // com o canvas ainda vivo.
-            unsafe { old.tex.destroy() };
-        }
-        self.lru_bytes = 0;
     }
 }
 
@@ -1334,14 +1360,6 @@ fn content_bbox(w: u32, h: u32, rgba: &[u8]) -> (u32, u32, u32, u32) {
         return (0, 0, w, h);
     }
     (min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
-}
-
-impl Drop for Cabinet {
-    fn drop(&mut self) {
-        // Antes de os campos caírem: o canvas (primeiro campo) ainda vive,
-        // então destruir as texturas de imagem aqui é válido.
-        self.images.clear();
-    }
 }
 
 impl Cabinet {
@@ -2199,6 +2217,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let modal = self.modal.as_ref();
         let font = &mut self.font;
@@ -2256,6 +2275,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let pause = self.pause.as_ref();
         let font = &mut self.font;
@@ -2478,6 +2498,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
 
         self.prepare_glass();
@@ -2631,7 +2652,11 @@ impl Cabinet {
             None => true,
         };
         if stale {
-            match self.canvas.create_texture_streaming(format.sdl(), w, h) {
+            match self
+                .canvas
+                .create_texture_streaming(format.sdl(), w, h)
+                .map(Tex::new)
+            {
                 Ok(mut tex) => {
                     tex.set_scale_mode(SdlScaleMode::Linear);
                     self.src = Some(SrcTexture { tex, w, h, format });
@@ -2746,7 +2771,11 @@ impl Cabinet {
         if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
             return;
         }
-        let mut tex = match self.canvas.create_texture_static(SdlFormat::RGBA32, w, h) {
+        let mut tex = match self
+            .canvas
+            .create_texture_static(SdlFormat::RGBA32, w, h)
+            .map(Tex::new)
+        {
             Ok(t) => t,
             Err(e) => {
                 log::warn!("cabinet: texture {w}x{h}: {e}");
@@ -2822,6 +2851,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, ww, wh)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let st = self.screen_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -2891,6 +2921,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, ww, wh)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let st = self.screen_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -3312,6 +3343,7 @@ impl Cabinet {
         let mut tex = self
             .canvas
             .create_texture_static(SdlFormat::RGBA32, w, h)
+            .map(Tex::new)
             .ok()?;
         tex.set_blend_mode(BlendMode::None);
         tex.set_scale_mode(SdlScaleMode::Nearest);
@@ -3636,6 +3668,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let nt = self.noise_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -4153,6 +4186,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, ww, wh)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let st = self.screen_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -4213,6 +4247,7 @@ impl Cabinet {
         let mut target = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, ww, wh)
+            .map(Tex::new)
             .map_err(|e| PlatformError::Sdl(e.to_string()))?;
         let st = self.screen_tex.take().unwrap();
         let bezel = self.bezel.take().unwrap();
@@ -4297,6 +4332,7 @@ impl Cabinet {
         let mut tex = self
             .canvas
             .create_texture_target(SdlFormat::RGBA32, w, h)
+            .map(Tex::new)
             .expect("create screen target");
         tex.set_scale_mode(SdlScaleMode::Linear);
         // So `frame_2d_fade_in`'s vertex alpha can blend it over the snow.
@@ -4311,6 +4347,7 @@ impl Cabinet {
         let mut tex = self
             .canvas
             .create_texture_streaming(SdlFormat::RGBA32, w, h)
+            .map(Tex::new)
             .expect("create noise texture");
         tex.set_scale_mode(SdlScaleMode::Linear);
         self.noise_tex = Some(SizedTex { tex, w, h });
