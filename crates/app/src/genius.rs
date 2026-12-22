@@ -248,6 +248,27 @@ pub fn start(core: &mut Core, title: &str, entries: &[Entry]) -> bool {
     core.with_memory_mut(MEMORY_SYSTEM_RAM, |ram| encode(ram, title, entries))
 }
 
+/// Os liga/desliga das `sent` entradas como estão agora na tela da ROM, antes
+/// de o jogador decidir: o painel acende na hora. Uma marcada para apagar
+/// conta como desligada.
+pub fn live(core: &mut Core, sent: usize) -> Vec<bool> {
+    let mut on = Vec::new();
+    core.with_memory(MEMORY_SYSTEM_RAM, |ram| on = live_flags(ram, sent));
+    on
+}
+
+fn live_flags(ram: &[u8], sent: usize) -> Vec<bool> {
+    if ram.len() < WRAM_LEN {
+        return Vec::new();
+    }
+    (0..sent.min(MAX_ENTRIES))
+        .map(|i| {
+            let f = ram[ENTRIES + i * ENTRY_SIZE];
+            f & FLAG_ON != 0 && !(f & FLAG_DELETE != 0 && f & FLAG_CUSTOM != 0)
+        })
+        .collect()
+}
+
 /// Pergunta à ROM se o jogador já decidiu.
 pub fn poll(core: &mut Core, sent: usize) -> Option<Verdict> {
     let mut out = None;
@@ -269,6 +290,19 @@ mod tests {
             on,
             custom: false,
         }
+    }
+
+    #[test]
+    fn live_flags_follow_the_rom_before_the_verdict() {
+        let mut r = ram();
+        encode(&mut r, "Jogo", &[e("Um", false), e("Dois", true)]);
+        assert_eq!(live_flags(&r, 2), vec![false, true]);
+        r[ENTRIES] ^= FLAG_ON; // o jogador apertou A na primeira
+        assert_eq!(live_flags(&r, 2), vec![true, true]);
+        r[ENTRIES] |= FLAG_CUSTOM | FLAG_DELETE;
+        assert_eq!(live_flags(&r, 2), vec![false, true]);
+        assert!(decode(&r, 2).is_none(), "ainda sem veredito");
+        assert!(live_flags(&[], 2).is_empty());
     }
 
     #[test]

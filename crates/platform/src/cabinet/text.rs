@@ -57,7 +57,7 @@ pub(super) fn perf_line(fps: u32, cpu: Option<u32>, ram_mb: Option<u32>) -> Stri
 /// carcaça. `center` é o rect da tela (para o x); `band` é (topo, altura).
 pub(super) fn draw_perf_overlay(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     center: Rect,
     band: (i32, i32),
     line: &str,
@@ -109,13 +109,6 @@ impl TextStyle {
             bold: false,
         }
     }
-    pub(super) fn bold(scale: u32, color: (u8, u8, u8)) -> Self {
-        Self {
-            scale,
-            color,
-            bold: true,
-        }
-    }
 }
 
 /// A single line of text at absolute window coordinates, truncated to
@@ -123,7 +116,7 @@ impl TextStyle {
 /// isn't inside a `Screen`.
 pub(super) fn draw_text_absolute(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     x: i32,
     y: i32,
     style: TextStyle,
@@ -151,54 +144,6 @@ pub(super) fn draw_text_absolute(
         }
         pen += cell;
     }
-}
-
-/// Word-wrapped text at absolute window coordinates, mirroring
-/// `Screen::text_wrapped`'s layout. Returns the y past the last line.
-pub(super) fn draw_text_wrapped_absolute(
-    canvas: &mut WindowCanvas,
-    font: &mut Texture,
-    x: i32,
-    y: i32,
-    max_w: u32,
-    style: TextStyle,
-    s: &str,
-) -> i32 {
-    let cols = (max_w / (GLYPH_W * style.scale)).max(1) as usize;
-    let row = (GLYPH_H * style.scale) as i32;
-    let mut line = String::new();
-    let mut line_len = 0usize;
-    let mut cy = y;
-    for word in s.split_whitespace() {
-        let word_len = word.chars().count();
-        if !line.is_empty() && line_len + 1 + word_len > cols {
-            draw_text_absolute(canvas, font, x, cy, style, &line, usize::MAX);
-            cy += row + 2;
-            line.clear();
-            line_len = 0;
-        }
-        if !line.is_empty() {
-            line.push(' ');
-            line_len += 1;
-        }
-        line.push_str(word);
-        line_len += word_len;
-        // `.chars()` (not `split_at`, byte-indexed): a wrap point that fell
-        // mid-character would panic on any accented/multi-byte word.
-        while line_len > cols {
-            let head: String = line.chars().take(cols).collect();
-            let tail: String = line.chars().skip(cols).collect();
-            draw_text_absolute(canvas, font, x, cy, style, &head, usize::MAX);
-            cy += row + 2;
-            line = tail;
-            line_len = line.chars().count();
-        }
-    }
-    if !line.is_empty() {
-        draw_text_absolute(canvas, font, x, cy, style, &line, usize::MAX);
-        cy += row + 2;
-    }
-    cy
 }
 
 /// Line-count math shared by [`Cabinet::text_wrapped`]'s layout and

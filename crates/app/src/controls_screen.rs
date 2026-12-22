@@ -11,20 +11,16 @@ use std::time::{Duration, Instant};
 
 #[allow(unused_imports)]
 use sixteen_platform::tr;
+use std::cell::Cell;
+
 use sixteen_platform::{
-    GamepadBtn, GamepadInfo, KeyMap, MenuInput, PadButton, PadFamily, PadMap, Platform, Screen,
-    MAX_PORTS,
+    ui_ellipsize, ui_measure, GamepadBtn, GamepadInfo, KeyMap, MenuInput, PadButton, PadFamily,
+    PadMap, Platform, Screen, Ui, MAX_PORTS,
 };
 
 use crate::config::Config;
-
-const TEXT: (u8, u8, u8) = (232, 232, 232);
-const DIM: (u8, u8, u8) = (150, 150, 158);
 const ACCENT: (u8, u8, u8) = (255, 214, 90);
 const WARN: (u8, u8, u8) = (240, 150, 110);
-
-/// Altura de uma linha desta seção — menor que a das outras: são 16 linhas.
-pub(crate) const ROW_H: i32 = 24;
 
 /// A ordem em que os botões aparecem (a de quem olha o controle, não a do
 /// libretro).
@@ -127,11 +123,12 @@ pub(crate) struct ControlsScreen {
     notice: Option<(String, Instant)>,
     /// O primeiro toque em "restaurar padrão" só arma; o segundo restaura.
     reset_armed: Option<Instant>,
-    born: Instant,
     /// B segurado para cancelar a captura (controle).
     b_hold: BHold,
     /// Desde quando a captura espera um botão (o timeout de 5 s).
     awaiting_since: Option<Instant>,
+    /// O layout do último desenho — o clique acha a tecla nele.
+    last: Cell<Option<Layout>>,
 }
 
 impl ControlsScreen {
@@ -144,9 +141,9 @@ impl ControlsScreen {
             testing: false,
             notice: None,
             reset_armed: None,
-            born: Instant::now(),
             b_hold: BHold::default(),
             awaiting_since: None,
+            last: Cell::new(None),
         }
     }
 
@@ -377,132 +374,230 @@ impl ControlsScreen {
         }
     }
 
-    pub fn draw(&self, d: &mut Screen, plat: &Platform, cfg: &Config, top: i32, margin: i32) {
+    pub fn draw(&self, d: &mut Screen, plat: &Platform, cfg: &Config) {
         let slots = plat.gamepad_slots();
         let live = plat.live_buttons(&cfg.keymap)[self.device];
-        let blink = (self.born.elapsed().as_millis() / 400).is_multiple_of(2);
         let w = d.size().0 as i32;
-        let x = margin;
-        let col = x + 20 + 11 * 9;
-
-        // A lista.
-        let mut y = top;
-        let device_label = match self.device {
-            0 => tr!("keyboard", "teclado").to_string(),
-            n => match slots.get(n - 1) {
-                Some(info) => tr!(
-                    format!("controller {n} ({})", short(&info.name, 22)),
-                    format!("controle {n} ({})", short(&info.name, 22))
-                ),
-                None => tr!(
-                    format!("controller {n} (not connected)"),
-                    format!("controle {n} (não conectado)")
-                ),
-            },
-        };
-        row(
-            d,
-            x,
-            y,
-            self.sel == ROW_DEVICE,
-            &tr!(
-                format!("Map: < {device_label} >"),
-                format!("Mapear: < {device_label} >")
-            ),
-        );
-        y += ROW_H + 6;
-        for (i, &b) in ORDER.iter().enumerate() {
-            let r = ROW_FIRST_BUTTON + i;
-            let selected = self.sel == r;
-            row(d, x, y, selected, action_name(b));
-            let (value, color) = if self.awaiting == Some(b) {
-                (
-                    if blink {
-                        tr!("press...", "aperte...").to_string()
-                    } else {
-                        String::new()
-                    },
-                    ACCENT,
-                )
-            } else if live[b as usize] {
-                (self.binding_label(plat, cfg, b), ACCENT)
-            } else {
-                (
-                    self.binding_label(plat, cfg, b),
-                    if selected { TEXT } else { DIM },
-                )
-            };
-            d.text(col, y, 1, color, &value);
-            y += ROW_H;
-        }
-        y += 6;
-        let extra = [
-            (
-                ROW_WIZARD,
-                tr!("Set up all, one by one", "Configurar tudo em sequência"),
-            ),
-            (
-                ROW_TEST,
-                if self.testing {
-                    tr!("Testing buttons...", "Testando botões...")
-                } else {
-                    tr!("Test buttons", "Testar botões")
-                },
-            ),
-            (
-                ROW_RESET,
-                tr!(
-                    "Restore defaults (this device)",
-                    "Restaurar padrão (deste aparelho)"
-                ),
-            ),
-        ];
-        for (r, label) in extra {
-            row(d, x, y, self.sel == r, label);
-            y += ROW_H;
-        }
-
-        // O controle desenhado, à direita da lista (ou embaixo dela, numa
-        // TV estreita).
-        let list_right = col + 22 * 9;
-        let (px, py, pw) = if w - list_right - margin >= 260 {
-            let pw = (w - list_right - margin).min(540);
-            (
-                list_right + (w - list_right - margin - pw) / 2,
-                top + 50,
-                pw,
-            )
+        let capture_txt = if self.device == 0 {
+            tr!("press a key…", "aperte uma tecla…")
         } else {
-            let pw = (w - 2 * margin).min(360);
-            (x + (w - 2 * margin - pw) / 2, y + 10, pw)
+            tr!("press a button…", "aperte um botão…")
         };
+        let caps: [String; 12] = ORDER.map(|b| {
+            if self.awaiting == Some(b) {
+                capture_txt.to_string()
+            } else {
+                self.binding_cap(plat, cfg, b)
+            }
+        });
+        let devices: [String; DEVICES] = std::array::from_fn(device_name);
+        let extras = self.extra_labels();
+        let lay = layout(w, &caps, &devices, &extras);
+        self.last.set(Some(lay));
+        let ox = lay.ox;
+
+        // O seletor do aparelho, à direita do título.
+        let (bx, by, bw, bh) = lay.device_box;
+        if self.sel == ROW_DEVICE {
+            d.round_rect(
+                bx as f32 - 2.0,
+                by as f32 - 2.0,
+                bw as f32 + 4.0,
+                bh as f32 + 4.0,
+                11.0,
+                rgba(LILAC),
+            );
+        }
+        d.round_rect(
+            bx as f32,
+            by as f32,
+            bw as f32,
+            bh as f32,
+            9.0,
+            rgba(SEG_BORDER),
+        );
+        d.round_rect(
+            bx as f32 + 1.0,
+            by as f32 + 1.0,
+            bw as f32 - 2.0,
+            bh as f32 - 2.0,
+            8.0,
+            rgba(SEG_BG),
+        );
+        for (n, name) in devices.iter().enumerate() {
+            let (sx, sy, sw, sh) = lay.devices[n];
+            let st = if n == self.device {
+                d.round_rect(
+                    sx as f32,
+                    sy as f32,
+                    sw as f32,
+                    sh as f32,
+                    6.0,
+                    rgba(SEG_ON),
+                );
+                Ui::new(13.0, INK).semi()
+            } else if n == 0 || slots.get(n - 1).is_some() {
+                Ui::new(13.0, SEG_TEXT)
+            } else {
+                Ui::new(13.0, SEG_OFF)
+            };
+            d.ui_in((sx, sy, sw as u32, sh as u32), st, name);
+        }
+
+        // O controle.
         let highlight = self.awaiting.or_else(|| {
             (ROW_FIRST_BUTTON..ROW_WIZARD)
                 .contains(&self.sel)
                 .then(|| ORDER[self.sel - ROW_FIRST_BUTTON])
         });
-        let ph = draw_snes_pad(
-            d,
-            px,
-            py,
-            pw,
-            highlight,
-            self.awaiting.is_none() || blink,
-            &live,
-        );
+        draw_snes_pad(d, ox, highlight, &live);
 
-        // Embaixo do controle: o que está acontecendo.
-        let ty = py + ph + 24;
-        let status = if self.testing {
-            Some((
+        // Cada tecla, com o nome do botão e a linha até ele.
+        let label = Ui::new(12.0, NAME).bold().track(1.0 / 12.0);
+        let sy = |y: f32| SVG_TOP + y;
+        let is_on = |b: PadButton| {
+            let i = ORDER.iter().position(|&o| o == b).unwrap_or(0);
+            self.sel == ROW_FIRST_BUTTON + i || self.awaiting == Some(b)
+        };
+        const DPAD: [PadButton; 4] = [
+            PadButton::Up,
+            PadButton::Down,
+            PadButton::Left,
+            PadButton::Right,
+        ];
+        for (i, &b) in ORDER.iter().enumerate() {
+            let on = self.sel == ROW_FIRST_BUTTON + i || self.awaiting == Some(b);
+            let (kx, ky, kw, kh) = lay.chips[i];
+            let (kx, ky, kw) = (kx as f32, ky as f32, kw as f32);
+            let path = lead_path(b, kx - ox, kw);
+            if path.len() >= 2 {
+                let lit = if b == PadButton::Right {
+                    DPAD.iter().any(|&a| is_on(a))
+                } else {
+                    on
+                };
+                let lead = if lit { LILAC } else { LEAD };
+                let pts: Vec<(f32, f32)> = path.iter().map(|&(x, y)| (ox + x, sy(y))).collect();
+                let end = pts[pts.len() - 1];
+                d.stroke(&[pts], 1.2, lead);
+                d.disc(end.0, end.1, 3.0, rgba(lead));
+            }
+            // a moldura da tecla
+            let (border, fill, ink) = if on {
+                (LILAC, KEY_ON_BG, KEY_ON_INK)
+            } else {
+                (KEY_BORDER, KEY_BG, KEY_INK)
+            };
+            d.round_rect(kx, ky, kw, kh as f32, 6.0, rgba(border));
+            d.round_rect(
+                kx + 1.2,
+                ky + 1.2,
+                kw - 2.4,
+                kh as f32 - 2.4,
+                4.8,
+                rgba(fill),
+            );
+            let ink = if live[b as usize] { ACCENT } else { ink };
+            let st = Ui::new(12.0, ink).semi();
+            let text = ui_ellipsize(st, &caps[i], kw - 10.0);
+            let tw = ui_measure(st, &text);
+            d.ui_baseline(kx + (kw - tw) / 2.0, ky + 16.5, st, &text);
+        }
+        // Os nomes: L e D-PAD à esquerda, R/X/A/B à direita, os de baixo
+        // centrados embaixo das teclas.
+        let base = |y: f32| SVG_TOP + y;
+        d.ui_baseline(ox + 10.0, base(74.5), label, "L");
+        d.ui_baseline(ox + 10.0, base(170.5), label, tr!("D-PAD", "DIRECIONAL"));
+        for (name, y) in [("R", 74.5), ("X", 136.5), ("A", 186.5), ("B", 236.5)] {
+            let tw = ui_measure(label, name);
+            d.ui_baseline(ox + 706.0 - tw, base(y), label, name);
+        }
+        for (name, cx) in [("SELECT", 250.0), ("START", 362.0), ("Y", 446.0)] {
+            let tw = ui_measure(label, name);
+            d.ui_baseline(ox + cx - tw / 2.0, base(346.5), label, name);
+        }
+
+        // As ações, embaixo.
+        for (k, text) in extras.iter().enumerate() {
+            let (x, y, bw, bh) = lay.extras[k];
+            let sel = self.sel == ROW_WIZARD + k;
+            let (border, fill) = if sel {
+                (LILAC, KEY_ON_BG)
+            } else {
+                (KEY_BORDER, SEG_BG)
+            };
+            d.round_rect(x as f32, y as f32, bw as f32, bh as f32, 8.0, rgba(border));
+            d.round_rect(
+                x as f32 + 1.0,
+                y as f32 + 1.0,
+                bw as f32 - 2.0,
+                bh as f32 - 2.0,
+                7.0,
+                rgba(fill),
+            );
+            let ink = if k == 2 && !sel { DIM_BTN } else { BTN_INK };
+            d.ui_in((x, y, bw as u32, bh as u32), Ui::new(13.0, ink), text);
+        }
+
+        // O que está acontecendo, embaixo das ações.
+        let ty = (lay.extras[0].1 + lay.extras[0].3) as f32 + 16.0;
+        if let Some((s, c)) = self.status_line() {
+            d.ui_wrapped(ox, ty, 716.0, 18.0, Ui::new(13.0, c), &s);
+        }
+    }
+
+    /// Os rótulos das três ações, como estão agora.
+    fn extra_labels(&self) -> [&'static str; 3] {
+        [
+            tr!("Set up all, one by one", "Configurar tudo, um a um"),
+            if self.testing {
+                tr!("Testing…", "Testando…")
+            } else {
+                tr!("Test buttons", "Testar botões")
+            },
+            tr!("Restore defaults", "Restaurar padrão"),
+        ]
+    }
+
+    /// A tecla de cada botão como cabe numa plaquinha: setas viram ↑↓←→ e
+    /// o resto é o nome curto.
+    fn binding_cap(&self, plat: &Platform, cfg: &Config, b: PadButton) -> String {
+        match self.device {
+            0 => cfg
+                .keymap
+                .key_for(b)
+                .map(|k| key_cap(&k.name()))
+                .unwrap_or_else(|| "–".to_string()),
+            n => {
+                let family = family_of(&plat.gamepad_slots(), n);
+                pad_map(cfg, n)
+                    .button_for(b)
+                    .map(|btn| match btn {
+                        GamepadBtn::DPadUp => "↑".to_string(),
+                        GamepadBtn::DPadDown => "↓".to_string(),
+                        GamepadBtn::DPadLeft => "←".to_string(),
+                        GamepadBtn::DPadRight => "→".to_string(),
+                        other => pad_label(other, family),
+                    })
+                    .unwrap_or_else(|| "–".to_string())
+            }
+        }
+    }
+
+    /// A linha de estado: o teste, a captura (com como cancelar) ou o
+    /// último aviso.
+    fn status_line(&self) -> Option<(String, (u8, u8, u8))> {
+        if self.testing {
+            return Some((
                 tr!(
                     "press any button -- esc, a click or start+select leave",
                     "aperte qualquer botão -- esc, um clique ou start+select saem"
                 )
                 .to_string(),
-                ACCENT,
-            ))
-        } else if let Some(b) = self.awaiting {
+                LILAC,
+            ));
+        }
+        if let Some(b) = self.awaiting {
             let on = match self.device {
                 0 => tr!("on the keyboard", "no teclado").to_string(),
                 n => tr!(format!("on controller {n}"), format!("no controle {n}")),
@@ -525,7 +620,7 @@ impl ControlsScreen {
                     format!("segure o B por 1 s para cancelar, ou espere {left}s")
                 ),
             };
-            Some((
+            return Some((
                 tr!(
                     format!(
                         "press the button for {} {on} ({cancel_hint})",
@@ -533,53 +628,370 @@ impl ControlsScreen {
                     ),
                     format!("aperte o botão do {} {on} ({cancel_hint})", action_name(b))
                 ),
-                ACCENT,
-            ))
-        } else {
-            self.notice
-                .as_ref()
-                .filter(|(_, at)| at.elapsed() < NOTICE_FOR)
-                .map(|(s, _)| (s.clone(), WARN))
+                LILAC,
+            ));
+        }
+        self.notice
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < NOTICE_FOR)
+            .map(|(s, _)| (s.clone(), WARN))
+    }
+
+    /// A linha sob um clique (x, y locais da tela), pelo layout do último
+    /// desenho.
+    pub fn row_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.last.get().and_then(|lay| lay.row_at(x, y))
+    }
+}
+
+/// "teclado", "controle 1"...
+fn device_name(n: usize) -> String {
+    match n {
+        0 => tr!("keyboard", "teclado").to_string(),
+        n => tr!(format!("controller {n}"), format!("controle {n}")),
+    }
+}
+
+/// O nome curto de uma tecla do SDL, para a plaquinha.
+fn key_cap(sdl: &str) -> String {
+    match sdl {
+        "Up" => "↑".to_string(),
+        "Down" => "↓".to_string(),
+        "Left" => "←".to_string(),
+        "Right" => "→".to_string(),
+        "Return" => "Enter".to_string(),
+        "Space" => tr!("Space", "Espaço").to_string(),
+        "Left Shift" | "Right Shift" | "Left Ctrl" | "Right Ctrl" | "Left Alt" | "Right Alt"
+        | "Left GUI" | "Right GUI" => key_label(sdl),
+        other => other.to_string(),
+    }
+}
+
+/// As cores do protótipo (board Controls).
+const LILAC: (u8, u8, u8) = (182, 169, 238);
+const LEAD: (u8, u8, u8) = (111, 106, 99);
+const NAME: (u8, u8, u8) = (138, 133, 126);
+const INK: (u8, u8, u8) = (241, 237, 230);
+const SEG_BG: (u8, u8, u8) = (31, 29, 26);
+const SEG_BORDER: (u8, u8, u8) = (44, 41, 37);
+const SEG_ON: (u8, u8, u8) = (58, 54, 49);
+const SEG_TEXT: (u8, u8, u8) = (168, 162, 154);
+const SEG_OFF: (u8, u8, u8) = (107, 102, 95);
+const KEY_BG: (u8, u8, u8) = (36, 33, 30);
+const KEY_BORDER: (u8, u8, u8) = (61, 57, 52);
+const KEY_INK: (u8, u8, u8) = (235, 230, 222);
+const KEY_ON_BG: (u8, u8, u8) = (43, 37, 64);
+const KEY_ON_INK: (u8, u8, u8) = (231, 225, 255);
+const BTN_INK: (u8, u8, u8) = (232, 227, 219);
+const DIM_BTN: (u8, u8, u8) = (201, 195, 185);
+
+fn rgba(c: (u8, u8, u8)) -> (u8, u8, u8, u8) {
+    (c.0, c.1, c.2, 255)
+}
+
+/// O topo do desenho (o SVG do protótipo), do seletor e das ações, em
+/// coordenadas do tubo.
+const SVG_TOP: f32 = 100.0;
+const SVG_W: f32 = 716.0;
+const SELECT_TOP: f32 = 52.0;
+const EXTRAS_TOP: f32 = 464.0;
+
+/// Onde cada coisa da tela mora, em coordenadas locais do tubo: cada
+/// aparelho do seletor, uma plaquinha por botão (na ordem de `ORDER`) e as
+/// três ações. O desenho guarda o último; o clique lê dele.
+#[derive(Clone, Copy, Debug)]
+struct Layout {
+    ox: f32,
+    device_box: (i32, i32, i32, i32),
+    devices: [(i32, i32, i32, i32); DEVICES],
+    chips: [(i32, i32, i32, i32); 12],
+    extras: [(i32, i32, i32, i32); 3],
+}
+
+impl Layout {
+    fn row_at(&self, x: i32, y: i32) -> Option<usize> {
+        let inside = |(rx, ry, rw, rh): (i32, i32, i32, i32)| {
+            x >= rx && x < rx + rw && y >= ry && y < ry + rh
         };
-        if let Some((s, c)) = status {
-            d.text_wrapped(px, ty, pw.max(200) as u32, 1, c, &s);
+        if inside(self.device_box) {
+            return Some(ROW_DEVICE);
         }
-    }
-
-    /// A linha sob um clique (y local da tela), dado o topo da lista.
-    pub fn row_at(y: i32, top: i32) -> Option<usize> {
-        if y < top {
-            return None;
+        if let Some(i) = self.chips.iter().position(|&r| inside(r)) {
+            return Some(ROW_FIRST_BUTTON + i);
         }
-        // A lista tem dois respiros de 6 px: depois do aparelho e antes das
-        // ações extras.
-        let mut ry = top;
-        for r in 0..ROWS {
-            if r == ROW_FIRST_BUTTON || r == ROW_WIZARD {
-                ry += 6;
-            }
-            if y >= ry && y < ry + ROW_H {
-                return Some(r);
-            }
-            ry += ROW_H;
-        }
-        None
+        self.extras
+            .iter()
+            .position(|&r| inside(r))
+            .map(|k| ROW_WIZARD + k)
     }
 }
 
-fn row(d: &mut Screen, x: i32, y: i32, selected: bool, label: &str) {
-    let (cursor, color) = if selected { ("> ", TEXT) } else { ("  ", DIM) };
-    d.text(x, y, 1, color, &format!("{cursor}{label}"));
+fn key_w(text: &str) -> f32 {
+    (ui_measure(Ui::new(12.0, KEY_INK).semi(), text) + 22.0)
+        .round()
+        .max(21.0)
 }
 
-fn short(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let mut t: String = s.chars().take(max - 1).collect();
-        t.push('.');
-        t
+/// As posições do protótipo: L e as setas à esquerda, R/X/A/B encostados
+/// à direita, Select, Start e Y embaixo do controle.
+fn layout(w: i32, caps: &[String; 12], devices: &[String; DEVICES], extras: &[&str; 3]) -> Layout {
+    let ox = ((w as f32 - SVG_W) / 2.0).round();
+    let r = |x: f32, y: f32, w: f32, h: f32| {
+        (
+            x.round() as i32,
+            y.round() as i32,
+            w.round() as i32,
+            h as i32,
+        )
+    };
+    let mut chips = [(0, 0, 0, 0); 12];
+    let mut dpad_x = ox + 10.0;
+    for (i, &b) in ORDER.iter().enumerate() {
+        let kw = key_w(&caps[i]);
+        let right = ox + 690.0 - kw;
+        chips[i] = match b {
+            PadButton::L => r(ox + 30.0, SVG_TOP + 58.0, kw, 24.0),
+            PadButton::Up | PadButton::Down | PadButton::Left | PadButton::Right => {
+                let c = r(dpad_x, SVG_TOP + 184.0, kw, 24.0);
+                dpad_x += kw + 4.0;
+                c
+            }
+            PadButton::R => r(right, SVG_TOP + 58.0, kw, 24.0),
+            PadButton::X => r(right, SVG_TOP + 120.0, kw, 24.0),
+            PadButton::A => r(right, SVG_TOP + 170.0, kw, 24.0),
+            PadButton::B => r(right, SVG_TOP + 220.0, kw, 24.0),
+            PadButton::Select => r(ox + 250.0 - kw / 2.0, SVG_TOP + 302.0, kw, 24.0),
+            PadButton::Start => r(ox + 362.0 - kw / 2.0, SVG_TOP + 302.0, kw, 24.0),
+            PadButton::Y => r(ox + 446.0 - kw / 2.0, SVG_TOP + 302.0, kw, 24.0),
+        };
     }
+    // O seletor: caixa com 1 px de borda e 3 de folga, segmentos de 28.
+    let seg: Vec<f32> = devices
+        .iter()
+        .map(|s| (ui_measure(Ui::new(13.0, INK).semi(), s) + 28.0).round())
+        .collect();
+    let inner: f32 = seg.iter().sum::<f32>() + 4.0 * (seg.len() as f32 - 1.0);
+    let bw = inner + 8.0;
+    let bx = ox + SVG_W - bw;
+    let mut devs = [(0, 0, 0, 0); DEVICES];
+    let mut x = bx + 4.0;
+    for (n, sw) in seg.iter().enumerate() {
+        devs[n] = r(x, SELECT_TOP + 4.0, *sw, 28.0);
+        x += sw + 4.0;
+    }
+    let bw_of = |s: &str| (ui_measure(Ui::new(13.0, BTN_INK), s) + 30.0).round();
+    let e0 = bw_of(extras[0]);
+    let e1 = bw_of(extras[1]);
+    let e2 = bw_of(extras[2]);
+    Layout {
+        ox,
+        device_box: r(bx, SELECT_TOP, bw, 36.0),
+        devices: devs,
+        chips,
+        extras: [
+            r(ox, EXTRAS_TOP, e0, 36.0),
+            r(ox + e0 + 10.0, EXTRAS_TOP, e1, 36.0),
+            r(ox + SVG_W - e2, EXTRAS_TOP, e2, 36.0),
+        ],
+    }
+}
+
+/// O caminho da linha de uma tecla até o seu botão, em coordenadas do SVG
+/// (`kx` é a esquerda da tecla relativa ao SVG, `kw` a largura); o último
+/// ponto é onde fica a bolinha.
+fn lead_path(b: PadButton, kx: f32, kw: f32) -> Vec<(f32, f32)> {
+    match b {
+        PadButton::L => vec![(kx + kw + 9.0, 70.0), (203.0, 70.0), (203.0, 88.0)],
+        PadButton::R => vec![(kx - 13.0, 70.0), (513.0, 70.0), (513.0, 88.0)],
+        PadButton::X => vec![(kx - 8.0, 132.0), (504.0, 128.0)],
+        PadButton::A => vec![(kx - 8.0, 182.0), (546.0, 170.0)],
+        PadButton::B => vec![(kx - 8.0, 232.0), (504.0, 212.0)],
+        PadButton::Select => vec![(250.0, 290.0), (333.0, 223.0)],
+        PadButton::Start => vec![(362.0, 290.0), (384.0, 223.0)],
+        PadButton::Y => vec![(446.0, 290.0), (444.0, 188.0)],
+        // as quatro setas dividem uma linha só, que sai da última
+        PadButton::Right => vec![(kx + kw + 11.0, 196.0), (187.0, 170.0)],
+        PadButton::Up | PadButton::Down | PadButton::Left => Vec::new(),
+    }
+}
+
+/// O controle de Super Nintendo do protótipo (o `<g>` do SVG, escala
+/// 0,8): `highlight` ganha o aro lilás (ou acende, nos que não são
+/// redondos) e o que está em `pressed` clareia.
+fn draw_snes_pad(d: &mut Screen, ox: f32, highlight: Option<PadButton>, pressed: &[bool; 12]) {
+    const K: f32 = 0.8;
+    let p = |x: f32, y: f32| (ox + 134.0 + K * x, SVG_TOP + 58.0 + K * y);
+    let lit = |b: PadButton| highlight == Some(b);
+    let down = |b: PadButton| pressed[b as usize];
+
+    // Os ombros, atrás da carcaça.
+    for (b, x, name) in [(PadButton::L, 48.0, "L"), (PadButton::R, 336.0, "R")] {
+        let (sx, sy) = p(x, 24.0);
+        let fill = if lit(b) {
+            (196, 186, 240)
+        } else if down(b) {
+            (190, 189, 196)
+        } else {
+            (158, 157, 164)
+        };
+        d.round_rect(sx, sy, 176.0 * K, 52.0 * K, 24.0 * K, rgba(fill));
+        let st = Ui::new(13.0 * K, (93, 92, 99)).bold();
+        let (tx, ty) = p(x + 88.0, 44.0);
+        d.ui_baseline(tx - ui_measure(st, name) / 2.0, ty, st, name);
+    }
+
+    // A carcaça: dois círculos e o retângulo entre eles, com sombra.
+    let (c1x, cy) = p(130.0, 140.0);
+    let (c2x, _) = p(430.0, 140.0);
+    let rad = 110.0 * K;
+    let (_, r_top) = p(0.0, 50.0);
+    let (_, r_bot) = p(0.0, 222.0);
+    let spans = |py: f32, grow: f32| -> Vec<(f32, f32)> {
+        let r = rad + grow;
+        let dy = py - cy;
+        if dy.abs() >= r {
+            return Vec::new();
+        }
+        let dx = (r * r - dy * dy).sqrt();
+        if py >= r_top - grow && py <= r_bot + grow {
+            vec![(c1x - dx, c2x + dx)]
+        } else {
+            vec![(c1x - dx, c1x + dx), (c2x - dx, c2x + dx)]
+        }
+    };
+    let y0 = (cy - rad - 16.0) as i32;
+    let y1 = (cy + rad + 26.0) as i32;
+    for grow in [12.0, 9.0, 6.0, 3.0, 0.0] {
+        for py in y0..y1 {
+            for (l, r) in spans(py as f32 + 0.5 - 8.0, grow) {
+                d.hspan(py, l, r, (0, 0, 0, 22));
+            }
+        }
+    }
+    let (top_c, bot_c) = ((220.0, 219.0, 224.0), (185.0, 184.0, 190.0));
+    let (_, g0) = p(0.0, 30.0);
+    let (_, g1) = p(0.0, 250.0);
+    for py in y0..y1 {
+        let t = ((py as f32 + 0.5 - g0) / (g1 - g0)).clamp(0.0, 1.0);
+        let c = (
+            (top_c.0 + (bot_c.0 - top_c.0) * t) as u8,
+            (top_c.1 + (bot_c.1 - top_c.1) * t) as u8,
+            (top_c.2 + (bot_c.2 - top_c.2) * t) as u8,
+            255,
+        );
+        for (l, r) in spans(py as f32 + 0.5, 0.0) {
+            d.hspan(py, l, r, c);
+        }
+    }
+
+    // A bacia do direcional, com o degradê do centro para a borda.
+    let dish = 64.0 * K;
+    d.disc(c1x, cy, dish + 0.8, (163, 162, 168, 255));
+    let (fx, fy) = (c1x, cy - dish * 0.2);
+    let steps = 10;
+    for s in 0..steps {
+        let t = s as f32 / steps as f32;
+        let rr = (dish - 0.8) * (1.0 - t * 0.85);
+        let (cx, cyy) = (c1x + (fx - c1x) * t, cy + (fy - cy) * t);
+        let c = (
+            (169.0 + 20.0 * t) as u8,
+            (168.0 + 20.0 * t) as u8,
+            (174.0 + 20.0 * t) as u8,
+            255,
+        );
+        d.disc(cx, cyy, rr, c);
+    }
+
+    // O direcional.
+    let dark = (43, 42, 46, 255);
+    let (vx, vy) = p(112.0, 84.0);
+    d.round_rect(vx, vy, 36.0 * K, 112.0 * K, 5.0 * K, dark);
+    let (hx, hy) = p(74.0, 122.0);
+    d.round_rect(hx, hy, 112.0 * K, 36.0 * K, 5.0 * K, dark);
+    for (b, x, y, w, h) in [
+        (PadButton::Up, 112.0, 84.0, 36.0, 38.0),
+        (PadButton::Down, 112.0, 158.0, 36.0, 38.0),
+        (PadButton::Left, 74.0, 122.0, 38.0, 36.0),
+        (PadButton::Right, 148.0, 122.0, 38.0, 36.0),
+    ] {
+        let tint = if lit(b) {
+            Some((182, 169, 238, 230))
+        } else if down(b) {
+            Some((255, 255, 255, 70))
+        } else {
+            None
+        };
+        if let Some(c) = tint {
+            let (ax, ay) = p(x, y);
+            d.round_rect(ax, ay, w * K, h * K, 5.0 * K, c);
+        }
+    }
+    d.disc(c1x, cy, 9.0 * K, (31, 30, 34, 255));
+
+    // Select e Start: pílulas inclinadas.
+    let ang = (-28.0f32).to_radians();
+    for (b, cx, name) in [
+        (PadButton::Select, 249.0, "SELECT"),
+        (PadButton::Start, 313.0, "START"),
+    ] {
+        let (hx, hy) = (16.0 * ang.cos(), 16.0 * ang.sin());
+        let a = p(cx - hx, 165.0 - hy);
+        let z = p(cx + hx, 165.0 + hy);
+        let c = if lit(b) {
+            LILAC
+        } else if down(b) {
+            (160, 159, 166)
+        } else {
+            (119, 118, 125)
+        };
+        d.stroke(&[vec![a, z]], 14.0 * K, c);
+        let st = Ui::new(11.0 * K, (123, 122, 129)).semi().track(1.0 / 11.0);
+        let (tx, ty) = p(cx, 200.0);
+        d.ui_baseline(tx - ui_measure(st, name) / 2.0, ty, st, name);
+    }
+    let st = Ui::new(12.0 * K, (143, 142, 149)).bold().track(0.25);
+    let (tx, ty) = p(281.0, 104.0);
+    d.ui_baseline(tx - ui_measure(st, "SIXTEEN") / 2.0, ty, st, "SIXTEEN");
+
+    // As canaletas dos botões de ação, a 45 graus.
+    for (cx, cy) in [(414.0, 114.0), (466.0, 166.0)] {
+        let h = 35.0 * std::f32::consts::FRAC_1_SQRT_2;
+        let a = p(cx - h, cy + h);
+        let z = p(cx + h, cy - h);
+        d.stroke(&[vec![a, z]], 52.0 * K, (138, 131, 164));
+        d.stroke(&[vec![a, z]], 48.0 * K, (156, 149, 182));
+    }
+
+    // X, A, B, Y.
+    for (b, x, y, color, ink) in [
+        (PadButton::X, 440.0, 88.0, (61, 91, 209), (255, 255, 255)),
+        (PadButton::A, 492.0, 140.0, (201, 58, 50), (255, 255, 255)),
+        (PadButton::B, 440.0, 192.0, (226, 182, 49), (58, 46, 5)),
+        (PadButton::Y, 388.0, 140.0, (46, 148, 80), (255, 255, 255)),
+    ] {
+        let (cx, cy) = p(x, y);
+        if lit(b) {
+            d.stroke(&[circle(cx, cy, 27.0 * K)], 4.0 * K, LILAC);
+        }
+        d.disc(cx, cy, 21.0 * K, rgba(color));
+        d.disc(cx, cy - 4.0 * K, 15.0 * K, (255, 255, 255, 31));
+        if down(b) {
+            d.disc(cx, cy, 21.0 * K, (255, 255, 255, 80));
+        }
+        let name = action_name(b);
+        let st = Ui::new(15.0 * K, ink).bold();
+        d.ui_baseline(cx - ui_measure(st, name) / 2.0, cy + 5.0 * K, st, name);
+    }
+}
+
+/// Os pontos de um círculo, para o traço do aro.
+fn circle(cx: f32, cy: f32, r: f32) -> Vec<(f32, f32)> {
+    (0..=48)
+        .map(|i| {
+            let a = i as f32 / 48.0 * std::f32::consts::TAU;
+            (cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect()
 }
 
 fn pad_map(cfg: &Config, device: usize) -> &PadMap {
@@ -621,6 +1033,31 @@ fn action_name(b: PadButton) -> &'static str {
         PadButton::Start => "Start",
         PadButton::Select => "Select",
     }
+}
+
+/// A dica da linha dos cheats com o Cheat Genius na tela: o A e o START que a
+/// ROM pede são os do SNES, então aqui vão com o nome que têm no controle
+/// (`pad`) ou no teclado de quem joga — no Xbox, por exemplo, o A do SNES é o
+/// botão B.
+pub(crate) fn genius_hint(plat: &Platform, cfg: &Config, pad: bool) -> String {
+    let name = |b: PadButton| -> String {
+        if let Some(info) = plat.gamepad_slots().first().filter(|_| pad) {
+            return cfg
+                .padmap
+                .button_for(b)
+                .map(|p| pad_label(p, info.family))
+                .unwrap_or_default();
+        }
+        cfg.keymap
+            .key_for(b)
+            .map(|k| key_label(&k.name()))
+            .unwrap_or_default()
+    };
+    let (a, start) = (name(PadButton::A), name(PadButton::Start));
+    tr!(
+        format!("{a} turns a cheat on · {start} plays"),
+        format!("{a} liga o cheat · {start} joga")
+    )
 }
 
 /// O nome de uma tecla do SDL como as pessoas falam.
@@ -674,194 +1111,48 @@ fn pad_label(btn: GamepadBtn, family: PadFamily) -> String {
     s.to_string()
 }
 
-/// O controle de Super Nintendo, desenhado em (x, y) com largura `w`:
-/// `highlight` ganha um aro claro (piscando quando `ring_on` alterna) e o
-/// que está em `pressed` acende. Devolve a altura.
-fn draw_snes_pad(
-    d: &mut Screen,
-    x: i32,
-    y: i32,
-    w: i32,
-    highlight: Option<PadButton>,
-    ring_on: bool,
-    pressed: &[bool; 12],
-) -> i32 {
-    const BODY: (u8, u8, u8, u8) = (206, 206, 214, 255);
-    const EDGE: (u8, u8, u8, u8) = (176, 176, 186, 255);
-    const SHADOW: (u8, u8, u8, u8) = (0, 0, 0, 90);
-    const SHOULDER: (u8, u8, u8, u8) = (148, 148, 158, 255);
-    const DARK: (u8, u8, u8, u8) = (46, 46, 52, 255);
-    const RECESS: (u8, u8, u8, u8) = (188, 188, 198, 255);
-    const GROOVE: (u8, u8, u8, u8) = (150, 146, 170, 255);
-    const LIT: (u8, u8, u8, u8) = (255, 214, 90, 255);
-    const RING: (u8, u8, u8, u8) = (255, 255, 255, 255);
-
-    let wf = w as f32;
-    // Cada ponta é um círculo de raio `r`; as duas ficam a `wf - 2r` uma da
-    // outra e o meio entre elas é mais estreito — o "osso" do SNES.
-    let r = wf * 0.215;
-    let xf = x as f32;
-    let yf = y as f32 + r * 0.30;
-    let (lcx, rcx, cy) = (xf + r, xf + wf - r, yf + r);
-    let is = |b: PadButton| pressed[b as usize];
-    let ring = |b: PadButton| ring_on && highlight == Some(b);
-    let fill = |b: PadButton, base: (u8, u8, u8, u8)| if is(b) { LIT } else { base };
-
-    // Ombros: atrás do corpo, uma faixa grossa aparece por cima de cada
-    // ponta, seguindo a curva, com o nome escrito nela.
-    for (b, sx) in [
-        (PadButton::L, lcx + r * 0.18),
-        (PadButton::R, rcx - r * 0.18),
-    ] {
-        let sy = cy - r * 0.82;
-        let (rx, ry) = (r * 0.78, r * 0.44);
-        if ring(b) {
-            d.ellipse(sx, sy - 2.0, rx + 4.0, ry + 4.0, RING);
-        }
-        d.ellipse(sx, sy, rx, ry, fill(b, SHOULDER));
-        // Um friso mais claro na crista, como o plástico do botão.
-        d.ellipse(
-            sx,
-            sy - ry * 0.55,
-            rx * 0.70,
-            ry * 0.30,
-            (255, 255, 255, 40),
-        );
-    }
-    let shoulder_labels = [
-        (PadButton::L, lcx + r * 0.18),
-        (PadButton::R, rcx - r * 0.18),
-    ];
-
-    // O corpo: as duas pontas e a ponte do meio, mais baixa embaixo.
-    let bridge = |d: &mut Screen, dy: f32, grow: f32, c| {
-        d.ellipse(lcx, cy + dy, r + grow, r + grow, c);
-        d.ellipse(rcx, cy + dy, r + grow, r + grow, c);
-        d.quad(
-            [
-                (lcx, cy - r * 0.90 - grow + dy),
-                (rcx, cy - r * 0.90 - grow + dy),
-                (rcx, cy + r * 0.66 + grow + dy),
-                (lcx, cy + r * 0.66 + grow + dy),
-            ],
-            c,
-        );
-    };
-    bridge(d, 5.0, 0.0, SHADOW);
-    bridge(d, 0.0, 1.5, EDGE);
-    bridge(d, 0.0, 0.0, BODY);
-
-    let label = |d: &mut Screen, cx: f32, cy: f32, s: &str, c: (u8, u8, u8)| {
-        let tw = s.chars().count() as f32 * 9.0;
-        d.text((cx - tw / 2.0) as i32, (cy - 10.0) as i32, 1, c, s);
-    };
-    // O nome do ombro fica na faixa visível, entre a crista e o corpo.
-    for (b, sx) in shoulder_labels {
-        let ink = if is(b) { (40, 30, 0) } else { (44, 44, 52) };
-        label(d, sx, cy - r * 1.105, action_name(b), ink);
-    }
-
-    // Direcional: uma cruz fina num rebaixo redondo; cada braço acende sozinho.
-    let a = r * 0.50;
-    let t = r * 0.30;
-    let arms = [
-        (PadButton::Up, lcx - t / 2.0, cy - a, t, a),
-        (PadButton::Down, lcx - t / 2.0, cy, t, a),
-        (PadButton::Left, lcx - a, cy - t / 2.0, a, t),
-        (PadButton::Right, lcx, cy - t / 2.0, a, t),
-    ];
-    d.ellipse(lcx, cy, r * 0.66, r * 0.66, RECESS);
-    for (b, ax, ay, aw, ah) in arms {
-        if ring(b) {
-            d.fill(
-                ax as i32 - 3,
-                ay as i32 - 3,
-                aw as u32 + 6,
-                ah as u32 + 6,
-                RING,
-            );
-        }
-    }
-    for (_, ax, ay, aw, ah) in arms {
-        d.fill(ax as i32, ay as i32 + 3, aw as u32, ah as u32, SHADOW);
-    }
-    for (b, ax, ay, aw, ah) in arms {
-        d.fill(ax as i32, ay as i32, aw as u32, ah as u32, fill(b, DARK));
-    }
-    d.ellipse(lcx, cy, t * 0.22, t * 0.22, (70, 70, 78, 255));
-
-    // Os quatro botões em losango, em dois sulcos diagonais (Y-X e B-A),
-    // nas cores do Super Famicom.
-    let br = r * 0.20;
-    let dd = r * 0.42;
-    let (fcx, fcy) = (rcx - r * 0.02, cy + r * 0.02);
-    for (p, q) in [
-        ((fcx - dd, fcy), (fcx, fcy - dd)),
-        ((fcx, fcy + dd), (fcx + dd, fcy)),
-    ] {
-        pill(d, p, q, br + r * 0.07, GROOVE);
-    }
-    let faces = [
-        (PadButton::X, fcx, fcy - dd, (64, 92, 200, 255)),
-        (PadButton::A, fcx + dd, fcy, (200, 52, 52, 255)),
-        (PadButton::B, fcx, fcy + dd, (226, 186, 40, 255)),
-        (PadButton::Y, fcx - dd, fcy, (44, 146, 72, 255)),
-    ];
-    for (b, fx, fy, c) in faces {
-        if ring(b) {
-            d.ellipse(fx, fy, br + 4.0, br + 4.0, RING);
-        }
-        d.ellipse(fx, fy + 2.5, br, br, SHADOW);
-        d.ellipse(fx, fy, br, br, fill(b, c));
-        let ink = if is(b) { (40, 30, 0) } else { (250, 250, 250) };
-        label(d, fx, fy, action_name(b), ink);
-    }
-
-    // Select e Start: duas pílulas inclinadas no meio, nome embaixo.
-    let mid = xf + wf / 2.0;
-    let half = wf * 0.035;
-    let (ux, uy) = (0.80_f32, -0.60_f32); // sobem para a direita
-    for (b, sx) in [
-        (PadButton::Select, mid - wf * 0.065),
-        (PadButton::Start, mid + wf * 0.065),
-    ] {
-        let sy = cy + r * 0.12;
-        let p = (sx - ux * half, sy - uy * half);
-        let q = (sx + ux * half, sy + uy * half);
-        let pr = r * 0.075;
-        if ring(b) {
-            pill(d, p, q, pr + 3.5, RING);
-        }
-        pill(d, (p.0, p.1 + 2.0), (q.0, q.1 + 2.0), pr, SHADOW);
-        pill(d, p, q, pr, fill(b, (92, 92, 100, 255)));
-        label(d, sx, sy + r * 0.36, action_name(b), (96, 96, 108));
-    }
-
-    (r * 2.40 + 8.0) as i32
-}
-
-/// Uma pílula de `p` a `q` com raio `rad`: dois círculos e o retângulo
-/// girado entre eles.
-fn pill(d: &mut Screen, p: (f32, f32), q: (f32, f32), rad: f32, c: (u8, u8, u8, u8)) {
-    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
-    let len = (dx * dx + dy * dy).sqrt().max(1e-3);
-    let (nx, ny) = (-dy / len * rad, dx / len * rad);
-    d.ellipse(p.0, p.1, rad, rad, c);
-    d.ellipse(q.0, q.1, rad, rad, c);
-    d.quad(
-        [
-            (p.0 + nx, p.1 + ny),
-            (q.0 + nx, q.1 + ny),
-            (q.0 - nx, q.1 - ny),
-            (p.0 - nx, p.1 - ny),
-        ],
-        c,
-    );
-}
-
 #[cfg(test)]
 mod hold_tests {
     use super::*;
+
+    #[test]
+    fn row_at_follows_the_drawn_layout() {
+        let w = 826;
+        let caps: [String; 12] =
+            std::array::from_fn(|i| ["Q", "↑", "Right Shift", "Enter"][i % 4].to_string());
+        let devices: [String; DEVICES] = std::array::from_fn(device_name);
+        let lay = layout(
+            w,
+            &caps,
+            &devices,
+            &["Set up all", "Test buttons", "Restore defaults"],
+        );
+        let center = |(x, y, w, h): (i32, i32, i32, i32)| (x + w / 2, y + h / 2);
+        let (dx, dy) = center(lay.device_box);
+        assert_eq!(lay.row_at(dx, dy), Some(ROW_DEVICE));
+        for (i, &r) in lay.chips.iter().enumerate() {
+            let (x, y) = center(r);
+            assert_eq!(lay.row_at(x, y), Some(ROW_FIRST_BUTTON + i));
+        }
+        for (k, &r) in lay.extras.iter().enumerate() {
+            let (x, y) = center(r);
+            assert_eq!(lay.row_at(x, y), Some(ROW_WIZARD + k));
+        }
+        // o meio do controle não é linha nenhuma
+        let mid = (lay.ox as i32 + 134 + 224, SVG_TOP as i32 + 58 + 112);
+        assert_eq!(lay.row_at(mid.0, mid.1), None);
+        // nada se sobrepõe
+        let mut all: Vec<_> = vec![lay.device_box];
+        all.extend(lay.chips);
+        all.extend(lay.extras);
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                let apart =
+                    a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1;
+                assert!(apart, "{a:?} e {b:?} se sobrepõem");
+            }
+        }
+    }
 
     #[test]
     fn a_quick_tap_of_b_binds_it_on_release() {

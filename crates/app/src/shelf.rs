@@ -20,8 +20,8 @@ use anyhow::Result;
 use sixteen_domain::{Catalog, CatalogEntry, Order};
 use sixteen_platform::tr;
 use sixteen_platform::{
-    Cabinet, MenuInput, MenuMode, MenuNav, Osk, OskOutcome, PadFocus, PanelSection, Platform,
-    Screen, ShelfButton, ShelfPanelInfo, TextField,
+    ui_measure, Cabinet, MenuInput, MenuMode, MenuNav, Osk, OskOutcome, PadFocus, PanelSection,
+    Platform, Screen, ShelfButton, ShelfPanelInfo, TextField, Ui,
 };
 
 use crate::config::ShelfTheme;
@@ -41,9 +41,11 @@ const MARGIN: i32 = 28;
 /// Room reserved at the header row for the "N games" label and the filter
 /// box — both sit above the favorites/grid, inside the tube like the rest
 /// of the shelf's own content.
-const HEADER_H: i32 = 28;
+const HEADER_H: i32 = 54;
 /// Margem interna do móvel: as capas das pontas não encostam nos montantes.
 const SHELF_INSET: i32 = 14;
+/// A faixa da legenda de teclas no pé da estante.
+const LEGEND_H: i32 = 54;
 /// Thin strip reserved at the grid's right edge for the scroll indicator
 /// (plan revision: "mostrar rolagem na tv para visualizar os jogos") —
 /// scrolling itself already worked (wheel/d-pad/page keys); this just makes
@@ -79,21 +81,9 @@ fn all_games_title() -> &'static str {
 /// The title filter box (plan revision: "colocar filtro para facilitar o
 /// encontro dos games na lista") — the shelf's own one deliberate keyboard
 /// exception, same pattern as the pause book's free-text note.
-const FILTER_BOX_W: u32 = 240;
-const FILTER_BOX_H: u32 = 24;
+const FILTER_BOX_W: u32 = 220;
+const FILTER_BOX_H: u32 = 34;
 const FILTER_LIMIT: usize = 40;
-
-/// "Histórico" button (plan revision: "colocar um botão para histórico
-/// listando os jogos mais jogados") — drawn in the header, left of the
-/// filter box, same row/height.
-const HISTORY_BTN_W: u32 = 110;
-
-/// "Atualizar" button (plan revision: "colocar botão de atualizar estante
-/// do lado do histórico") — same header row, to the "histórico" button's
-/// left; re-scans roms/ without leaving the shelf.
-const REFRESH_BTN_W: u32 = 110;
-/// O botão "sugestão" do cabeçalho (opcional).
-const NIGHT_BTN_W: u32 = 120;
 
 const BG: (u8, u8, u8) = (18, 18, 20);
 const HILITE: (u8, u8, u8, u8) = (240, 200, 80, 255);
@@ -1819,34 +1809,53 @@ fn draw_play_icon(d: &mut Screen, cx: i32, cy: i32) {
     }
 }
 
+/// Margem lateral do cabeçalho (o `padding: 0 48px` do protótipo).
+const HEAD_PAD: i32 = 48;
+/// O meio vertical da fileira do cabeçalho.
+const HEAD_MID: i32 = 47;
+/// Estilo dos botões do cabeçalho (13 px).
+fn head_btn_style() -> Ui {
+    Ui::new(13.0, (216, 210, 200))
+}
+/// Largura de um botão do cabeçalho: o texto + 12 de cada lado.
+fn head_btn_w(label: &str) -> u32 {
+    (ui_measure(head_btn_style(), label).ceil() as u32) + 24
+}
+
 fn filter_box_rect(scr_w: u32) -> (i32, i32, u32, u32) {
     (
-        scr_w as i32 - MARGIN - FILTER_BOX_W as i32,
-        MARGIN - 18,
+        scr_w as i32 - HEAD_PAD - FILTER_BOX_W as i32,
+        HEAD_MID - FILTER_BOX_H as i32 / 2,
         FILTER_BOX_W,
         FILTER_BOX_H,
     )
 }
 
+/// Os botões do cabeçalho moram num trilho (o controle segmentado): 18 px
+/// antes da busca, 3 de respiro por dentro e 2 entre eles.
 fn history_button_rect(scr_w: u32) -> (i32, i32, u32, u32) {
-    let (fx, fy, _, fh) = filter_box_rect(scr_w);
-    (fx - 12 - HISTORY_BTN_W as i32, fy, HISTORY_BTN_W, fh)
+    let (fx, _, _, _) = filter_box_rect(scr_w);
+    let w = head_btn_w(tr!("history", "histórico"));
+    (fx - 18 - 3 - w as i32, HEAD_MID - 14, w, 28)
 }
 
 fn refresh_button_rect(scr_w: u32) -> (i32, i32, u32, u32) {
-    let (hx, hy, _, fh) = history_button_rect(scr_w);
-    (hx - 8 - REFRESH_BTN_W as i32, hy, REFRESH_BTN_W, fh)
+    let (hx, hy, _, hh) = history_button_rect(scr_w);
+    let w = head_btn_w(tr!("refresh", "atualizar"));
+    (hx - 2 - w as i32, hy, w, hh)
 }
 
 fn album_button_rect(scr_w: u32) -> (i32, i32, u32, u32) {
-    let (rx, ry, _, fh) = refresh_button_rect(scr_w);
-    (rx - 8 - HISTORY_BTN_W as i32, ry, HISTORY_BTN_W, fh)
+    let (rx, ry, _, rh) = refresh_button_rect(scr_w);
+    let w = head_btn_w(tr!("album", "álbum"));
+    (rx - 2 - w as i32, ry, w, rh)
 }
 
-/// O botão "sugestão" (opcional): à esquerda do álbum.
+/// O botão "sugestão" (opcional): à esquerda do álbum, no mesmo trilho.
 fn night_button_rect(scr_w: u32) -> (i32, i32, u32, u32) {
-    let (ax, ay, _, fh) = album_button_rect(scr_w);
-    (ax - 8 - NIGHT_BTN_W as i32, ay, NIGHT_BTN_W, fh)
+    let (ax, ay, _, ah) = album_button_rect(scr_w);
+    let w = head_btn_w(tr!("tonight", "sugestão"));
+    (ax - 2 - w as i32, ay, w, ah)
 }
 
 /// Geometry of the shelf's item grid — sempre a grade de capas: jogo sem
@@ -1885,10 +1894,12 @@ impl GridLayout {
         let mut item_h = item_w * TILE_H as i32 / TILE_W as i32;
         // E até 2 linhas couberem na altura (se a tela for baixa demais
         // para os tiles já encolhidos pela largura).
-        let avail_h = scr_h as i32 - top_y - MARGIN;
-        let two_rows_h = (avail_h / 2 - gap).max(36);
-        if item_h > two_rows_h {
-            item_h = two_rows_h;
+        // Embaixo da grade mora a legenda (54 px, como no protótipo).
+        let avail_h = scr_h as i32 - top_y - LEGEND_H;
+        // Três fileiras de capas na tela, como no protótipo.
+        let three_rows_h = ((avail_h + gap) / 3 - gap).max(36);
+        if item_h > three_rows_h {
+            item_h = three_rows_h;
         }
         // Fileiras que cabem inteiras na altura — e o tile cresce para
         // ocupá-la toda, em vez de sobrar um vão vazio embaixo da última.
@@ -1908,7 +1919,7 @@ impl GridLayout {
         // A última fileira não precisa do vão de baixo (a prateleira dela
         // mora nele, mas cabe na margem) — sem o `+ gap`, uma fileira
         // inteira que cabia ficava de fora.
-        let vis_rows = ((scr_h as i32 - top_y - MARGIN + gap) / cell_h).max(1) as usize;
+        let vis_rows = ((scr_h as i32 - top_y - LEGEND_H + gap) / cell_h).max(1) as usize;
         Self {
             x0,
             y0: top_y,
@@ -2991,7 +3002,9 @@ pub fn run(
             0
         };
         let all_games_label_y = MARGIN + HEADER_H + fav_block_h;
-        let grid_top_y = all_games_label_y + ALL_GAMES_LABEL_H;
+        // Sem favoritos o "todos os jogos" mora no cabeçalho, sob a
+        // contagem (como no protótipo); com eles, volta para cima da grade.
+        let grid_top_y = all_games_label_y + if show_fav { ALL_GAMES_LABEL_H } else { 0 };
         let grid = GridLayout::new(scr_w, scr_h, grid_top_y);
         let fav_layout = StripLayout::new(MARGIN + HEADER_H + FAV_LABEL_H);
         let filter_rect = filter_box_rect(scr_w);
@@ -3546,8 +3559,33 @@ pub fn run(
                     format!("{} de {} jogos", view.len(), all.len())
                 )
             };
-            d.text(MARGIN, MARGIN - 12, 2, DIM, &count_label);
+            // A contagem (24 bold) e, embaixo, o nome da lista (12).
+            let count_st = Ui::new(24.0, (241, 237, 230)).bold();
+            let sub_st = Ui::new(12.0, (154, 148, 139));
+            let block_h = 24.0 + 4.0 + sub_st.line_h();
+            let top = HEAD_MID as f32 - block_h / 2.0;
+            // line-height: 1 → a caixa de 24 px centra a letra
+            d.ui_mid(HEAD_PAD as f32, top + 12.0, count_st, &count_label);
+            if !show_fav {
+                d.ui(HEAD_PAD as f32, top + 28.0, sub_st, all_games_title());
+            }
             draw_filter_box(d, filter_rect, &filt.query, filt.draft.text(), filt.editing);
+            // O trilho dos botões.
+            let first = if opts.night_pick {
+                night_rect
+            } else {
+                album_rect
+            };
+            let rail_x = first.0 - 3;
+            let rail_w = (history_rect.0 + history_rect.2 as i32 + 3 - rail_x) as f32;
+            d.round_rect(
+                rail_x as f32,
+                (HEAD_MID - 17) as f32,
+                rail_w,
+                34.0,
+                9.0,
+                (255, 255, 255, 15),
+            );
             draw_history_button(d, history_rect);
             draw_refresh_button(d, refresh_rect);
             if opts.night_pick {
@@ -3595,7 +3633,14 @@ pub fn run(
             // O móvel (fundo, laterais e prateleiras), já pronto numa
             // textura — uma cópia só, não ~150 retângulos por quadro.
             d.image_fit(FURNITURE_IMG, 0, 0, scr_w, scr_h);
-            d.text(MARGIN, all_games_label_y, 1, DIM, all_games_title());
+            if show_fav {
+                d.ui(
+                    MARGIN as f32,
+                    all_games_label_y as f32 + 8.0,
+                    Ui::new(12.0, (154, 148, 139)),
+                    all_games_title(),
+                );
+            }
 
             for (i, entry) in view.iter().enumerate() {
                 let Some((x, y)) = grid.cell_pos(i, cur.top_row) else {
@@ -3826,25 +3871,38 @@ fn draw_night_card(d: &mut Screen, card: &NightCard, scr_w: u32, scr_h: u32, the
 /// A legenda de botões no pé da estante, no mesmo estilo dos dicas das
 /// configurações (texto `HINT` pequeno): muda com a zona do foco.
 fn draw_legend(d: &mut Screen, zone: Zone, scr_w: u32, scr_h: u32) {
-    let text = match zone {
-        Zone::Grid => tr!(
-            "A play  X favorite  Y album  Select history  Start settings  LB/RB page  B back",
-            "A jogar  X favorito  Y álbum  Select histórico  Start config.  LB/RB página  B voltar"
-        ),
-        Zone::Header(_) => tr!(
-            "Left/Right choose  A open  Down back to the games  Start settings",
-            "Esq./Dir. escolhe  A abre  Baixo volta aos jogos  Start config."
-        ),
-        Zone::Panel(_) => tr!(
-            "Up/Down choose  A open  Left back to the games  LT/RT tab",
-            "Cima/Baixo escolhe  A abre  Esquerda volta aos jogos  LT/RT aba"
-        ),
+    // Cada item: a tecla do controle (círculo de 20, ou pílula para as
+    // teclas de nome comprido) e o que ela faz.
+    let items: Vec<(&str, &str)> = match zone {
+        Zone::Grid => vec![
+            ("A", tr!("play", "jogar")),
+            ("X", tr!("favorite", "favorito")),
+            ("Y", tr!("album", "álbum")),
+            ("⧉", tr!("history", "histórico")),
+            ("☰", tr!("settings", "config.")),
+            ("L1 R1", tr!("page", "página")),
+            ("B", tr!("back", "voltar")),
+        ],
+        Zone::Header(_) => vec![
+            ("◀ ▶", tr!("choose", "escolhe")),
+            ("A", tr!("open", "abre")),
+            ("▼", tr!("back to the games", "volta aos jogos")),
+            ("☰", tr!("settings", "config.")),
+        ],
+        Zone::Panel(_) => vec![
+            ("▲ ▼", tr!("choose", "escolhe")),
+            ("A", tr!("open", "abre")),
+            ("◀", tr!("back to the games", "volta aos jogos")),
+            ("L2 R2", tr!("tab", "aba")),
+        ],
     };
-    let w = (text.chars().count() as i32 * 9 + 16).min(scr_w as i32);
-    let x = (scr_w as i32 - w) / 2;
-    let y = scr_h as i32 - 24;
-    d.fill(x, y, w as u32, 22, (14, 14, 18, 215));
-    d.text(x + 8, y + 1, 1, (150, 146, 138), text);
+    crate::key_legend::draw(
+        d,
+        &items,
+        scr_w,
+        scr_h as f32 - 27.0,
+        crate::key_legend::Caps::Square,
+    );
 }
 
 /// A simple, scrollable ranking of every game with any recorded playtime,
@@ -4068,23 +4126,62 @@ fn draw_filter_box(
     draft: &str,
     editing: bool,
 ) {
-    d.outline(fx, fy, fw, fh, 1, (150, 150, 158, 255));
-    d.fill(fx + 1, fy + 1, fw - 2, fh - 2, (34, 34, 40, 255));
+    // O campo de busca: fundo branco a 8%, raio 9, lupa e o texto.
+    d.round_rect(
+        fx as f32,
+        fy as f32,
+        fw as f32,
+        fh as f32,
+        9.0,
+        (255, 255, 255, 20),
+    );
+    if editing {
+        d.round_rect(
+            fx as f32,
+            fy as f32,
+            fw as f32,
+            1.0,
+            0.0,
+            (182, 169, 238, 255),
+        );
+    }
+    let mid = fy as f32 + fh as f32 / 2.0;
+    draw_magnifier(d, fx as f32 + 12.0 + 7.5, mid, (143, 137, 127));
     let (raw, color) = if editing {
-        (format!("{draft}_"), TEXT)
+        (format!("{draft}_"), (241, 237, 230))
     } else if !query.is_empty() {
-        (query.to_string(), TEXT)
+        (query.to_string(), (241, 237, 230))
     } else {
-        (tr!("search...", "buscar...").to_string(), DIM)
+        (tr!("search…", "buscar…").to_string(), (143, 137, 127))
     };
-    let max_chars = ((fw as i32 - 16) / 9).max(4) as usize;
-    let shown: String = if raw.chars().count() > max_chars {
-        let tail: Vec<char> = raw.chars().rev().take(max_chars).collect();
-        tail.into_iter().rev().collect()
-    } else {
-        raw
-    };
-    d.text(fx + 8, fy + (fh as i32 - 16) / 2, 1, color, &shown);
+    let st = Ui::new(13.0, color);
+    let tx = fx as f32 + 12.0 + 15.0 + 8.0;
+    let room = fw as f32 - (tx - fx as f32) - 12.0;
+    // texto longo rola pela direita: o cursor fica à vista
+    let mut shown: Vec<char> = raw.chars().collect();
+    while ui_measure(st, &shown.iter().collect::<String>()) > room && !shown.is_empty() {
+        shown.remove(0);
+    }
+    let shown: String = shown.into_iter().collect();
+    d.ui_mid(tx, mid, st, &shown);
+}
+
+/// A lupa do campo de busca (15 px): um anel e o cabo.
+fn draw_magnifier(d: &mut Screen, cx: f32, cy: f32, c: (u8, u8, u8)) {
+    // svg 24 → 15 px: círculo r 6.5 em (11,11), cabo de (16,16) a (20,20)
+    let k = 15.0 / 24.0;
+    let (ox, oy) = (cx - 7.5, cy - 7.5);
+    let (ccx, ccy, r) = (ox + 11.0 * k, oy + 11.0 * k, 6.5 * k);
+    let col = (c.0, c.1, c.2, 255);
+    d.disc(ccx, ccy, r + 0.65, col);
+    d.disc(ccx, ccy, r - 0.65, (38, 35, 32, 255));
+    let steps = 6;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let x = ox + (16.0 + 4.0 * t) * k;
+        let y = oy + (16.0 + 4.0 * t) * k;
+        d.disc(x, y, 0.65, col);
+    }
 }
 
 /// The "Histórico"/"Atualizar" buttons — a linguagem fósforo (plan
@@ -4108,20 +4205,12 @@ fn draw_fosforo_btn(
     label: &str,
     ativo: bool,
 ) {
-    let (cor, sub) = if ativo { (FOSFORO, true) } else { (DIM, false) };
-    let tw = label.chars().count() as i32 * 9;
-    let tx = bx + (bw as i32 - tw).max(0) / 2;
-    let ty = by + (bh as i32 - 20) / 2;
-    d.text(tx, ty, 1, cor, label);
-    if sub {
-        d.fill(
-            tx,
-            ty + 21,
-            tw.max(9) as u32,
-            2,
-            (FOSFORO.0, FOSFORO.1, FOSFORO.2, 255),
-        );
-    }
+    let st = if ativo {
+        head_btn_style()
+    } else {
+        Ui::new(13.0, (111, 106, 99))
+    };
+    d.ui_in((bx, by, bw, bh), st, label);
 }
 
 /// A thin vertical scroll indicator at the grid's right edge (plan revision:

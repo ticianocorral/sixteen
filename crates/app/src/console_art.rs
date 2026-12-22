@@ -42,7 +42,7 @@ fn load_console_logo(cab: &mut Cabinet) {
 /// The slot base wordmark: an optional `assets/console-tag.png` override,
 /// the baked-in image otherwise. Also called per game launch by the
 /// runner, so a direct `emu-run` shows the tag without visiting idle.
-pub(crate) fn load_slot_tag(cab: &mut Cabinet) {
+fn load_slot_tag(cab: &mut Cabinet) {
     let tag = decode_preferred(
         &dirs::assets_dir().join("console-tag.png"),
         DEFAULT_CONSOLE_TAG,

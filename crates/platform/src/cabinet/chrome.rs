@@ -2,6 +2,21 @@
 
 use super::*;
 
+/// Fora da tela, para quando o par não é desenhado (nenhum clique cai nele).
+fn no_button() -> Rect {
+    Rect::new(-100, -100, 1, 1)
+}
+
+/// Janela com moldura já tem os botões do sistema (os semáforos no Mac):
+/// como no protótipo, o X e o – desenhados só aparecem em tela cheia, onde
+/// não há outro jeito de fechar ou minimizar com o mouse.
+fn needs_drawn_chrome(canvas: &WindowCanvas) -> bool {
+    !matches!(
+        canvas.window().fullscreen_state(),
+        sdl3::video::FullscreenType::Off
+    )
+}
+
 /// The top-left "fechar app" button (plan revision: "criar botao de fechar
 /// app no canto superior esquerdo") — a small square with an "X", same
 /// visual language as `draw_button`. Fixed distance from the cabinet's own
@@ -11,7 +26,10 @@ use super::*;
 /// pair last, on top of whatever else the screen drew, on EVERY screen now
 /// (plan revision: "mostrar o fechar e minimizar em todas as telas").
 /// Returns the rect drawn, for `Cabinet::close_button`/`hit_close_button`.
-pub(super) fn draw_close_button(canvas: &mut WindowCanvas, font: &mut Texture) -> Rect {
+pub(super) fn draw_close_button(canvas: &mut WindowCanvas, font: &mut Fonts) -> Rect {
+    if !needs_drawn_chrome(canvas) {
+        return no_button();
+    }
     const MARGIN: i32 = 14;
     const SIZE: u32 = 32;
     draw_button(
@@ -27,7 +45,10 @@ pub(super) fn draw_close_button(canvas: &mut WindowCanvas, font: &mut Texture) -
 /// revision: "colocar botão de minimizar ao lado de fechar") — same square
 /// look, a dash for the iconify glyph. Returns the rect drawn, for
 /// `Cabinet::minimize_button`/`hit_minimize_button`.
-pub(super) fn draw_minimize_button(canvas: &mut WindowCanvas, font: &mut Texture) -> Rect {
+pub(super) fn draw_minimize_button(canvas: &mut WindowCanvas, font: &mut Fonts) -> Rect {
+    if !needs_drawn_chrome(canvas) {
+        return no_button();
+    }
     const MARGIN: i32 = 14;
     const SIZE: u32 = 32;
     const GAP: i32 = 8;
@@ -62,60 +83,48 @@ pub(super) fn draw_brand_logo(
     screen: Rect,
     out_h: u32,
 ) {
-    if !images.contains_key(&BRAND_LOGO_ID) {
-        return;
-    }
-    let ratio = BRAND_LOGO_W as f32 / BRAND_LOGO_H as f32;
-    if let Some(r) = super::controls::brand_logo_rect(screen, out_h, ratio) {
-        draw_image_absolute(
-            canvas,
-            images,
+    // O logo vermelho do app (o mesmo da tela inicial) quando registrado;
+    // a arte prateada embutida só como reserva (um emu-run direto).
+    let (id, ratio, height) = match images.get(&PANEL_CONSOLE_LOGO_IMG) {
+        Some(img) => (PANEL_CONSOLE_LOGO_IMG, img.w as f32 / img.h as f32, 0.5),
+        None if images.contains_key(&BRAND_LOGO_ID) => (
             BRAND_LOGO_ID,
-            r.x(),
-            r.y(),
-            r.width(),
-            r.height(),
-        );
+            BRAND_LOGO_W as f32 / BRAND_LOGO_H as f32,
+            0.25,
+        ),
+        None => return,
+    };
+    if let Some(r) = super::controls::brand_logo_rect(screen, out_h, ratio, height) {
+        draw_image_absolute(canvas, images, id, r.x(), r.y(), r.width(), r.height());
     }
 }
 
 /// signal (same reasoning as `draw_brand`'s chin text).
-pub(super) fn draw_ch_osd(
-    canvas: &mut WindowCanvas,
-    font: &mut Texture,
-    screen: Rect,
-    label: &str,
-) {
-    const SCALE: u32 = 3;
-    let label = if label.ends_with(' ') {
-        label.to_string()
-    } else {
-        format!(" {} ", label)
-    };
-    let w = GLYPH_W as i32 * SCALE as i32 * label.chars().count() as i32;
-    let margin = 24;
-    let x = screen.right() - margin - w;
-    let y = screen.top() + margin;
-    // A 2px dark offset keeps the green readable over bright snow without a
-    // full outline pass.
-    draw_text_absolute(
-        canvas,
-        font,
-        x + 2,
-        y + 2,
-        TextStyle::new(SCALE, (12, 14, 12)),
-        &label,
-        usize::MAX,
-    );
-    draw_text_absolute(
-        canvas,
-        font,
-        x,
-        y,
-        TextStyle::new(SCALE, OSD_GREEN),
-        &label,
-        usize::MAX,
-    );
+pub(super) fn draw_ch_osd(canvas: &mut WindowCanvas, font: &mut Fonts, screen: Rect, label: &str) {
+    // Board Home: VT323 de 54 px em verde fósforo, com brilho, a 640 × 40
+    // do tubo de 828 de largura (alinhado à direita se o rótulo crescer).
+    let k = screen.width() as f32 / 828.0;
+    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = label.as_str();
+    let st = super::ui_font::Ui::new(54.0 * k, (70, 224, 106)).lcd();
+    let w = super::ui_font::measure(st, label);
+    let x = (screen.x() as f32 + 640.0 * k).min(screen.right() as f32 - 24.0 * k - w);
+    let y = screen.y() as f32 + 40.0 * k;
+    // text-shadow 0 0 8px: o brilho em cópias espalhadas e fracas
+    let glow = st.alpha(28);
+    for (dx, dy) in [
+        (-3.0, 0.0),
+        (3.0, 0.0),
+        (0.0, -3.0),
+        (0.0, 3.0),
+        (-2.0, -2.0),
+        (2.0, 2.0),
+        (-2.0, 2.0),
+        (2.0, -2.0),
+    ] {
+        font.text(canvas, x + dx * k, y + dy * k, glow, label);
+    }
+    font.text(canvas, x, y, st, label);
 }
 
 /// O anel do foco do controle em volta de um botão: contorno lavanda de 3 px

@@ -446,9 +446,16 @@ vários juntos com `+`. Código inválido é recusado na hora. Seus códigos
 ficam guardados por jogo e voltam no topo da lista. Para mudar os cheats
 durante o jogo, aperte **RESET** — como no aparelho de verdade.
 
-Os cheats ligados ficam contados no painel ("2 cheats ativados") e a
-escolha fica guardada: na próxima vez que jogar, os mesmos cheats voltam
-marcados.
+Logo acima do console, o painel mostra sempre os cheats que estão valendo: luz verde, quantos e
+quais ("2 cheats ligados"), ou "Nenhum cheat ligado". Com o Cheat Genius na
+tela ele acende na hora em que você liga um código e diz qual botão do seu
+controle ou teclado liga — o **A** da tela é o do Super Nintendo (no
+controle do Xbox, o botão **B**; no teclado, a tecla **X**). A escolha fica
+guardada: na próxima vez que jogar, os mesmos cheats voltam marcados.
+
+Não quer a tela? Desligue **Cheat Genius ao ligar o jogo** em
+Configurações → jogo: o jogo abre direto e sem cheats. O que você já tinha
+escolhido continua salvo para quando ligar de novo.
 
 Os cheats vêm de um banco embutido no app (curado a partir do projeto
 libretro) — não precisa baixar nada. Ainda assim, **não existe cheat para

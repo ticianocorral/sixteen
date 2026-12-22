@@ -26,7 +26,7 @@ const SRAM_FLUSH_FRAMES: u32 = 600;
 const SLOTS: u8 = 10;
 /// Max characters a pause-book free-text note may hold (plan revision) —
 /// enforced live, as it's typed, not just on save.
-const NOTE_CHAR_LIMIT: usize = 240;
+const NOTE_CHAR_LIMIT: usize = 120;
 /// The dim, near-still hiss the screen idles at once the console is off
 /// (plan §3.3) — also what the next screen fades in from, and the idle/root
 /// screen's resting level (`crate::idle`).
@@ -996,13 +996,10 @@ impl NoteEdit {
         match self {
             NoteEdit::None => "",
             NoteEdit::Text => tr!(
-                "editing note (empty deletes, click outside cancels)",
-                "editando anotação (vazio apaga, clique fora cancela)"
+                "editing note (leave it empty to delete)",
+                "editando anotação (deixe vazio para apagar)"
             ),
-            NoteEdit::SlotName => tr!(
-                "renaming the screenshot (click outside cancels)",
-                "renomeando o print (clique fora cancela)"
-            ),
+            NoteEdit::SlotName => tr!("renaming the screenshot", "renomeando o print"),
             NoteEdit::PrintName(_) => tr!("screenshot name (optional)", "nome do print (opcional)"),
         }
     }
@@ -1340,11 +1337,43 @@ fn refresh_notes(
     };
     let text = text_pin_slot.and_then(|s| read_text_slot(notes_dir, title, s));
 
+    let pos = |pick: Option<u8>, pinned: &dyn Fn(u8) -> bool| -> (usize, usize) {
+        let all: Vec<u8> = (1..=NOTE_SLOTS).filter(|&s| pinned(s)).collect();
+        let at = pick
+            .and_then(|p| all.iter().position(|&s| s == p))
+            .map_or(0, |i| i + 1);
+        (at, all.len())
+    };
+    let thumb_pos = pos(thumb.as_ref().and(thumb_slot), &|s| meta.slot(s).pinned);
+    let text_pos = pos(text.as_ref().and(text_pin_slot), &|s| {
+        meta.text_slot(s).pinned
+    });
     cab.set_notes(
         thumb.as_ref().map(|(w, h, d)| (*w, *h, d.as_slice())),
         &caption,
         text.as_deref(),
+        thumb_pos,
+        text_pos,
     );
+}
+
+/// O fixado depois (ou antes) de `current` em `pinned` (ordenado), dando
+/// a volta; `current` fora da lista conta como antes do primeiro.
+fn cycle_pinned(pinned: &[u8], current: u8, forward: bool) -> Option<u8> {
+    if pinned.is_empty() {
+        return None;
+    }
+    let n = pinned.len();
+    Some(match pinned.iter().position(|&s| s == current) {
+        Some(i) if forward => pinned[(i + 1) % n],
+        Some(i) => pinned[(i + n - 1) % n],
+        None if forward => *pinned.iter().find(|&&s| s > current).unwrap_or(&pinned[0]),
+        None => *pinned
+            .iter()
+            .rev()
+            .find(|&&s| s < current)
+            .unwrap_or(&pinned[n - 1]),
+    })
 }
 
 /// Decode note `slot`'s image if it's filled, `max` pixels on the long
@@ -1644,17 +1673,18 @@ pub fn run_game(
     // saves/notes are keyed by), not the cartridge header any more — see
     // `sixteen_domain::cheats`'s doc comment for why. Empty if nothing in
     // the database lines up with it. Choosing them happens in the Cheat
-    // Genius at power-on; the side panel only counts the ones on.
+    // Genius at power-on; the side panel shows the ones in effect.
     let cheat_defs = sixteen_domain::cheats_for_title(&title);
     let cheat_path = cheat_state_path(&save_game_dir);
     let mut cheat_state = load_cheat_state(&cheat_path, cheat_defs.len());
     // Cheat Genius: a ROM do adaptador roda no power-on e decide o que liga
-    // — é o único jeito de usar cheats. Fora na captura headless (sem
-    // controle; aí o jogo roda sem cheats).
+    // — é o único jeito de usar cheats. Fora quando desligado nas
+    // configurações e na captura headless (aí o jogo roda sem cheats, e os
+    // salvos ficam como estão).
     // `SIXTEEN_DEBUG_GENIUS=1` (dev): com `--shot` arma o Genius já ligado,
     // para capturar a tela dele pelo mesmo caminho do jogo.
     let debug_genius = std::env::var_os("SIXTEEN_DEBUG_GENIUS").is_some();
-    let genius_on = spec.shot.is_none() || debug_genius;
+    let genius_on = (spec.shot.is_none() && cfg.cheat_genius) || debug_genius;
     let custom_path = save_game_dir.join("custom_cheats.txt");
     let mut customs: Vec<crate::genius::Custom> = if genius_on {
         fs::read_to_string(&custom_path)
@@ -1688,7 +1718,7 @@ pub fn run_game(
     // Console tag wordmark on the slot's base (plan revision) — reloaded per
     // game launch so a direct `emu-run` shows it too; the baked-in image is
     // the fallback (see `console_art`).
-    crate::console_art::load_slot_tag(cab);
+    crate::console_art::load_brand_images(cab);
     let cartridge_img = decode_panel_art(&spec.cartridge, "cartridge");
     let has_cartridge_art = cartridge_img.is_some();
     cab.set_panel(
@@ -1703,14 +1733,9 @@ pub fn run_game(
     // all turn it on) — see `Cabinet::show_close`'s own doc comment for why
     // gameplay doesn't get one.
     cab.set_close_button(false);
-    // `set_cheats` has to come *after* `set_panel` — `set_panel` replaces
-    // the whole `PanelInfo` (fresh `cheats: Vec::new()` included), so
-    // calling this first, as an earlier revision did when the cheats-
-    // loading block moved up ahead of the panel block, silently wiped out
-    // the count before it ever
-    // reached the screen — a real bug, caught by testing the panel's
-    // "N cheats ativados" line and finding it never showed up at all.
-    cab.set_cheats(&all_cheat_rows(&cheat_defs, &cheat_state, &customs));
+    // O painel começa em "nenhum cheat ligado" (`set_panel` zera a lista):
+    // os salvos só valem depois do veredito do Genius, que chama
+    // `set_cheats`.
 
     // --- notes: the notebook block, empty until the first capture (§3.4) --
     fs::create_dir_all(&spec.notes_dir).ok();
@@ -1880,6 +1905,11 @@ pub fn run_game(
     // `genius_run` guarda quantas entradas a ROM em execução recebeu.
     let mut genius_boot = genius_on;
     let mut genius_run: Option<usize> = None;
+    // O que o painel já mostra da ROM no ar: (os ligados, dica do controle?).
+    let mut genius_seen: Option<(Vec<bool>, bool)> = None;
+    // O teclado já foi usado nesta ida ao Genius (senão, com um controle
+    // ligado, a dica fala dele).
+    let mut genius_keys = false;
     if debug_genius && genius_on && spec.shot.is_some() {
         genius_boot = false;
         genius_run = launch_genius(
@@ -2104,6 +2134,22 @@ pub fn run_game(
                             PanelButton::PrintScreen => Some(UiEvent::OpenPrintModal),
                             PanelButton::SaveState => Some(UiEvent::OpenSaveModal),
                             PanelButton::LoadState => Some(UiEvent::OpenLoadModal),
+                            PanelButton::PanelPhotoPrev => Some(UiEvent::PanelPinCycle {
+                                photo: true,
+                                forward: false,
+                            }),
+                            PanelButton::PanelPhotoNext => Some(UiEvent::PanelPinCycle {
+                                photo: true,
+                                forward: true,
+                            }),
+                            PanelButton::PanelTextPrev => Some(UiEvent::PanelPinCycle {
+                                photo: false,
+                                forward: false,
+                            }),
+                            PanelButton::PanelTextNext => Some(UiEvent::PanelPinCycle {
+                                photo: false,
+                                forward: true,
+                            }),
                             // The rest are all idle-screen-, pause-book- or
                             // modal-only, never shown alongside the panel
                             // that's up now. `Dev` and `ConsoleManual` are
@@ -2351,6 +2397,7 @@ pub fn run_game(
                     if powered && genius_on && genius_run.is_none() {
                         // O adaptador está no slot: reiniciar passa por ele de
                         // novo, e é aqui que se muda os cheats.
+                        cab.set_cheats(&[]);
                         genius_run = launch_genius(
                             &mut core,
                             &spec.rom,
@@ -2385,6 +2432,35 @@ pub fn run_game(
                         show_text_slot(cab, &spec.notes_dir, &title, text_slot, &notes_meta);
                     }
                     log::info!("{}", if paused { "paused" } else { "resumed" });
+                }
+                UiEvent::PanelPinCycle { photo, forward } => {
+                    // O próximo fixado do tipo, dando a volta — e o livro
+                    // de pausa passa a abrir nele.
+                    let pinned: Vec<u8> = (1..=NOTE_SLOTS)
+                        .filter(|&s| {
+                            if photo {
+                                notes_meta.slot(s).pinned
+                            } else {
+                                notes_meta.text_slot(s).pinned
+                            }
+                        })
+                        .collect();
+                    let current = if photo { note_slot } else { text_slot };
+                    if let Some(next) = cycle_pinned(&pinned, current, forward) {
+                        if photo {
+                            note_slot = next;
+                        } else {
+                            text_slot = next;
+                        }
+                        refresh_notes(
+                            cab,
+                            &spec.notes_dir,
+                            &title,
+                            note_slot,
+                            text_slot,
+                            &notes_meta,
+                        );
+                    }
                 }
                 UiEvent::NotePrev if paused && note_slot > 1 => {
                     note_slot -= 1;
@@ -2679,6 +2755,9 @@ pub fn run_game(
             if let Some(sent) = genius_run {
                 if let Some(v) = crate::genius::poll(&mut core, sent) {
                     genius_run = None;
+                    genius_seen = None;
+                    genius_keys = false;
+                    cab.set_cheat_hint(None);
                     restore_game(
                         &mut core,
                         &spec.rom,
@@ -2719,6 +2798,22 @@ pub fn run_game(
                     };
                     cab.set_cheats(&rows);
                     continue;
+                }
+                // Ainda escolhendo: o painel acompanha cada liga/desliga.
+                genius_keys |= plat.live_buttons(&cfg.keymap)[0].contains(&true);
+                let pad =
+                    !plat.gamepad_slots().is_empty() && (plat.last_input_was_pad() || !genius_keys);
+                let now = (crate::genius::live(&mut core, sent), pad);
+                if genius_seen.as_ref() != Some(&now) {
+                    let rows: Vec<(String, bool)> = customs
+                        .iter()
+                        .map(|c| c.code.clone())
+                        .chain(cheat_defs.iter().map(|d| d.desc.to_string()))
+                        .zip(now.0.iter().copied())
+                        .collect();
+                    cab.set_cheats(&rows);
+                    cab.set_cheat_hint(Some(crate::controls_screen::genius_hint(plat, cfg, pad)));
+                    genius_seen = Some(now);
                 }
             }
             if spec.debug_note_capture && frames == debug_note_frame {

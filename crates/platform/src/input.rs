@@ -159,6 +159,12 @@ pub enum UiEvent {
     /// (which owns the `Cabinet`) converts to output/canvas space via
     /// `Cabinet::window_to_output` before hit-testing anything.
     Click(i32, i32),
+    /// O painel de jogo: mostrar o próximo (`forward`) ou o anterior print
+    /// (`photo`) ou nota de texto fixados.
+    PanelPinCycle {
+        photo: bool,
+        forward: bool,
+    },
 }
 
 /// Keyboard bindings for actual SNES gameplay input (D-pad/face buttons) —
