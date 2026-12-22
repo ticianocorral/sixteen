@@ -16,7 +16,7 @@
 
 </div>
 
-![Contra III running in SixteeN: the CRT tube on the left, and the console panel on the right with the game logo, the cartridge in the slot and the POWER and RESET switches](site/assets/hero.jpg)
+![Comet Courier, a made-up game, running in SixteeN: the CRT tube on the left, and the console panel on the right with the game logo, the cartridge in the slot and the POWER and RESET switches](site/assets/hero.jpg)
 
 SixteeN is a console-style frontend for the [snes9x](https://www.snes9x.com/)
 emulator. Instead of a grid of games and a window, you get the *object*: a CRT
@@ -119,7 +119,7 @@ Your games stand on a shelf with their boxes, on the furniture you choose:
 bedroom** or an **arcade**. A game with no art becomes a grey cartridge with a
 **hand-written label**.
 
-![The shelf in the wood theme with the game panel: release year, publisher, IGDB rating and HowLongToBeat](site/assets/shelf-wood.jpg)
+![The shelf in the wood theme, filled with made-up games, with the game panel beside it](site/assets/shelf-wood.jpg)
 
 The side panel shows each game's year, publisher, region, cartridge size, play
 time, **IGDB rating** and **HowLongToBeat** times, plus its back cover,
