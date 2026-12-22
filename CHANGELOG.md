@@ -9,8 +9,89 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ## [Não lançado]
 
+## [3.0.0] - 2026-12-22
+
+A sala redesenhada: a TV, o painel e o console foram refeitos, mantendo a
+simulação de sempre (cartucho, POWER, RESET, tubo).
+
+### Adicionado
+
+- **Várias notas fixadas.** Dá para fixar mais de um print e mais de uma
+  anotação; o painel mostra um de cada, com setas para trocar.
+- **Cheats à vista.** Logo acima do console, uma luz diz quantos e quais
+  cheats estão valendo, ou que não há nenhum. No Cheat Genius ela acende na
+  hora e mostra qual botão do seu controle ou teclado liga o código.
+- **Cheat Genius opcional**: a tela pode ser desligada em Configurações →
+  jogo; o jogo abre direto e a escolha salva continua guardada.
+- Botão de maximizar ao lado de fechar e minimizar; os três aparecem em
+  todas as telas, em janela e em tela cheia.
+- Tela em alta densidade (Retina): textos e formas na resolução do monitor.
+
 ### Alterado
 
+- **TV**: o mesmo vidro 4:3 em todas as telas (jogo, desligada, estante e
+  configurações), imagem maior e controles maiores no queixo.
+- **Painel do jogo** em nova ordem: logo, comandos, notas fixadas, console
+  e tempo de sessão. Cresce até 500 px em telas altas.
+- **Console** redesenhado, com o cartucho entrando no slot, POWER que fica
+  na posição e RESET que volta.
+- Caderno de anotações e as janelas de salvar, carregar, print e menu agora
+  ficam dentro da TV, no estilo do sistema.
+- Configurações, controles e estante no novo visual, com as fontes Inter e
+  VT323 (SIL Open Font License).
+- Anotações novas têm até 120 caracteres; as antigas maiores continuam
+  inteiras.
+
+### Corrigido
+
+- Print fixado aparecia cortado no painel e no caderno.
+- A primeira troca da opção "Tela cheia" não tinha efeito quando o app já
+  abria em tela cheia.
+- Minimizar não respondia em algumas telas (manual do console, sugestão da
+  noite, sair).
+- O painel contava os cheats salvos mesmo quando não estavam valendo.
+
+## [2.0.0] - 2026-12-11
+
+Primeira versão final da 2.0: um arquivo `.sixt` por jogo (ver a
+2.0.0-beta, abaixo), mais o que a auditoria de
+performance e segurança pediu antes do lançamento.
+
+### Adicionado
+
+- `sixteen --smoke`: sobe a janela, carrega o núcleo e roda a ROM de
+  exemplo embutida por N quadros; o release abre cada pacote final (DMG,
+  zip, AppImage, Flatpak) num runner limpo e roda o smoke antes de
+  publicar.
+- Regressão visual com golden images do gabinete e da estante, e cobertura
+  com `cargo llvm-cov` no CI.
+- Formulários de issue para bug e sugestão.
+- `chave-update` (ferramenta de desenvolvimento): gera e usa a chave que
+  assina os releases.
+
+### Corrigido
+
+- A seta de atualização do núcleo acendia todo dia: comparava o núcleo
+  instalado com o último commit do snes9x, e "atualizar" reinstalava o
+  mesmo build. Agora ela só acende quando o núcleo instalado difere do
+  build homologado desta versão, e a checagem não usa mais a rede.
+- Vazamento de memória de vídeo: toda textura recriada (capa ampliada,
+  página de manual, móvel da estante, tela e ruído a cada redimensionar,
+  capturas) ficava presa até fechar o app. Numa sessão medida a memória
+  subia de 258 MB para 947 MB; agora fica estável.
+- Capas, páginas de manual e fotos do álbum entram num cache com teto de
+  256 MB; o leitor de manual libera as páginas ao fechar.
+- Álbum: depois de um print novo, as miniaturas apareciam trocadas.
+- Abrir um jogo lia o `.sixt` inteiro (capa, manual, fotos) só para usar a
+  ROM; agora lê só o índice e a ROM. No primeiro arranque, sem cache, isso
+  era a diferença entre ler ~2 GB ou ~300 MB numa biblioteca grande.
+- Um `.sixt` acima de 64 MB (manual grande embutido) sumia da estante sem
+  aviso.
+
+### Alterado
+
+- Binários de release com LTO e uma unidade de codegen; o `crash.log`
+  continua com backtrace legível.
 - Flatpak: um único app ID, `io.github.ticianocorral.sixteen` (o exigido pelo
   Flathub), também no bundle `.flatpak` das Releases. O ID antigo
   `dev.ticianocorral.sixteen` (domínio inexistente) foi aposentado; a
@@ -24,6 +105,17 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ### Segurança
 
+- **Atualização assinada.** O app só aceita uma atualização cujo hash venha
+  de um `SHA256SUMS` assinado (ed25519) pela chave embutida; o release
+  assina, confere a própria assinatura antes de publicar e anexa
+  `SHA256SUMS` e `SHA256SUMS.sig`. Antes, o hash conferido vinha da mesma
+  resposta da API do GitHub que dava o arquivo. Um pacote com nome de
+  versão diferente da tag é recusado (sem downgrade).
+- `.sixt` hostil não derruba mais o app por falta de memória: cada tipo de
+  bloco tem teto de tamanho descomprimido (e o arquivo todo, 1 GB).
+- Release e CI: actions fixadas por commit, token só de leitura (escrita só
+  no job que publica), tag do disparo manual validada antes de virar
+  comando.
 - `cargo-deny` volta a passar com as dependências da 2.0: a licença
   BSD-2-Clause (parte da biblioteca C do zstd, usada pelo `.sixt`) entra na
   lista permitida e o `serde` 1.0.229, retirado do crates.io, vai para a

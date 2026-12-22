@@ -9,7 +9,7 @@ https://docs.flathub.org/docs/for-app-authors/submission
 | Arquivo | Papel |
 | --- | --- |
 | `io.github.ticianocorral.sixteen.yml` (aqui) | Manifest do PR — vai para a raiz do fork do `flathub/flathub` |
-| `cargo-sources.json` (aqui) | 238 crates do crates.io com sha256 (gerado do `Cargo.lock`) — vai junto no PR |
+| `cargo-sources.json` (aqui) | 261 crates do crates.io com sha256 (gerado do `Cargo.lock`) — vai junto no PR |
 | `gerar-cargo-sources.py` (aqui) | Regenera o JSON acima sempre que o `Cargo.lock` mudar |
 | `../../prepare-core-asset.sh` | Gera os assets do core snes9x (`packaging/core-asset/`) + hashes para `core_update.rs` — rodar a cada release |
 | `../io.github.ticianocorral.sixteen.metainfo.xml` | Metainfo **upstream** (instalado pelo build; nunca se copia metainfo para o PR do Flathub) |
