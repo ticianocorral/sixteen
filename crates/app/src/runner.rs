@@ -2083,8 +2083,7 @@ pub fn run_game(
                     // in-screen hit-test.
                     if cab.hit_close_button(ox, oy) {
                         Some(UiEvent::CloseRequested)
-                    } else if cab.hit_minimize_button(ox, oy) {
-                        cab.minimize();
+                    } else if cab.click_window_buttons(ox, oy) {
                         None
                     } else if modal != Modal::None {
                         // Not reachable during the naming step — that's

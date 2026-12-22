@@ -2024,8 +2024,7 @@ fn empty_roms_screen(plat: &mut Platform, cab: &mut Cabinet) -> Result<Pick> {
             if cab.hit_close_button(ox, oy) {
                 return Ok(Pick::Quit);
             }
-            if cab.hit_minimize_button(ox, oy) {
-                cab.minimize();
+            if cab.click_window_buttons(ox, oy) {
                 continue;
             }
             if cab
@@ -3083,6 +3082,7 @@ pub fn run(
                     if cab.hit_close_button(ox, oy) {
                         return Ok(Pick::Quit);
                     }
+                    cab.click_window_buttons(ox, oy);
                     if let Some((lx, ly)) = cab.hit_screen_point(ox, oy) {
                         if playable && in_rect(lx, ly, rects.play) {
                             act = NightAct::Play;
@@ -3182,9 +3182,7 @@ pub fn run(
                     if cab.hit_close_button(ox, oy) {
                         return Ok(Pick::Quit);
                     }
-                    if cab.hit_minimize_button(ox, oy) {
-                        cab.minimize();
-                    }
+                    cab.click_window_buttons(ox, oy);
                     if let Some(hit) = cab.hit_shelf_button(ox, oy) {
                         pad_btn = Some(hit);
                     } else if let Some((lx, ly)) = cab.hit_screen_point(ox, oy) {
@@ -3965,8 +3963,7 @@ pub fn run_history(plat: &mut Platform, cab: &mut Cabinet, catalog: &Catalog) ->
             if cab.hit_close_button(ox, oy) {
                 return Ok(Pick::Quit);
             }
-            if cab.hit_minimize_button(ox, oy) {
-                cab.minimize();
+            if cab.click_window_buttons(ox, oy) {
                 continue;
             }
             if let Some(hit) = cab.hit_shelf_button(ox, oy) {

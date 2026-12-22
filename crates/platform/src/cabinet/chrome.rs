@@ -2,63 +2,88 @@
 
 use super::*;
 
-/// Fora da tela, para quando o par não é desenhado (nenhum clique cai nele).
-fn no_button() -> Rect {
-    Rect::new(-100, -100, 1, 1)
+/// Onde os três botões da janela foram desenhados no último quadro.
+#[derive(Clone, Copy)]
+pub(super) struct WindowButtons {
+    pub close: Rect,
+    pub minimize: Rect,
+    pub maximize: Rect,
 }
 
-/// Janela com moldura já tem os botões do sistema (os semáforos no Mac):
-/// como no protótipo, o X e o – desenhados só aparecem em tela cheia, onde
-/// não há outro jeito de fechar ou minimizar com o mouse.
-fn needs_drawn_chrome(canvas: &WindowCanvas) -> bool {
-    !matches!(
-        canvas.window().fullscreen_state(),
-        sdl3::video::FullscreenType::Off
-    )
-}
-
-/// The top-left "fechar app" button (plan revision: "criar botao de fechar
-/// app no canto superior esquerdo") — a small square with an "X", same
-/// visual language as `draw_button`. Fixed distance from the cabinet's own
-/// top-left corner (canvas-local coordinates, the same space
-/// `window_to_output` maps clicks into), so it sits in the same spot
-/// regardless of window size or ultrawide letterboxing. Callers draw the
-/// pair last, on top of whatever else the screen drew, on EVERY screen now
-/// (plan revision: "mostrar o fechar e minimizar em todas as telas").
-/// Returns the rect drawn, for `Cabinet::close_button`/`hit_close_button`.
-pub(super) fn draw_close_button(canvas: &mut WindowCanvas, font: &mut Fonts) -> Rect {
-    if !needs_drawn_chrome(canvas) {
-        return no_button();
+impl WindowButtons {
+    /// Antes do primeiro quadro: fora da tela, nenhum clique cai neles.
+    pub fn none() -> Self {
+        let r = Rect::new(-100, -100, 1, 1);
+        WindowButtons {
+            close: r,
+            minimize: r,
+            maximize: r,
+        }
     }
-    const MARGIN: i32 = 14;
-    const SIZE: u32 = 32;
-    draw_button(
+}
+
+/// Diâmetro dos botões da janela e a folga até o canto do gabinete: os três
+/// cabem no canto escuro da moldura, fora do vidro curvo.
+const CHROME_D: f32 = 24.0;
+const CHROME_MARGIN: f32 = 11.0;
+const CHROME_GAP: f32 = 8.0;
+
+/// Um botão redondo da moldura (o `slot`-ésimo a partir da esquerda), com o
+/// acabamento dos controles do queixo da TV e o ícone em traço. Devolve a
+/// área de clique, um pouco maior que o desenho.
+fn draw_chrome_button(canvas: &mut WindowCanvas, slot: u8, icon: &[Vec<(f32, f32)>]) -> Rect {
+    use super::ui_shapes::{round_rect, round_rect_vgradient, stroke};
+    let d = CHROME_D;
+    let x = CHROME_MARGIN + slot as f32 * (d + CHROME_GAP);
+    let y = CHROME_MARGIN;
+    round_rect(canvas, x, y + 2.0, d, d, d / 2.0, (6, 6, 6, 255));
+    round_rect(canvas, x, y, d, d, d / 2.0, (88, 83, 78, 255));
+    round_rect_vgradient(
         canvas,
-        font,
-        Rect::new(MARGIN, MARGIN, SIZE, SIZE),
-        "X",
-        true,
+        x + 1.0,
+        y + 1.0,
+        d - 2.0,
+        d - 2.0,
+        d / 2.0 - 1.0,
+        (61, 57, 54),
+        (36, 33, 31),
+    );
+    let (cx, cy) = (x + d / 2.0, y + d / 2.0);
+    let lines: Vec<Vec<(f32, f32)>> = icon
+        .iter()
+        .map(|l| l.iter().map(|&(px, py)| (cx + px, cy + py)).collect())
+        .collect();
+    stroke(canvas, &lines, 1.8, (228, 223, 215));
+    let pad = CHROME_GAP / 2.0;
+    Rect::new(
+        (x - pad) as i32,
+        (y - pad) as i32,
+        (d + pad * 2.0) as u32,
+        (d + pad * 2.0) as u32,
     )
 }
 
-/// The minimize button, sitting right next to `draw_close_button` (plan
-/// revision: "colocar botão de minimizar ao lado de fechar") — same square
-/// look, a dash for the iconify glyph. Returns the rect drawn, for
-/// `Cabinet::minimize_button`/`hit_minimize_button`.
-pub(super) fn draw_minimize_button(canvas: &mut WindowCanvas, font: &mut Fonts) -> Rect {
-    if !needs_drawn_chrome(canvas) {
-        return no_button();
+/// Fechar, minimizar e maximizar, no canto superior esquerdo do gabinete: por
+/// cima de tudo, em todas as telas, em janela e em tela cheia. O terceiro
+/// mostra o que faz agora: um quadro (ir para a tela cheia) ou dois
+/// sobrepostos (voltar à janela).
+pub(super) fn draw_window_buttons(canvas: &mut WindowCanvas, fullscreen: bool) -> WindowButtons {
+    let k = 3.8;
+    let square =
+        |l: f32, t: f32, d: f32| vec![(l, t), (l + d, t), (l + d, t + d), (l, t + d), (l, t)];
+    let maximize = if fullscreen {
+        vec![
+            square(-4.5, -1.5, 6.0),
+            vec![(-1.5, -4.5), (4.5, -4.5), (4.5, 1.5)],
+        ]
+    } else {
+        vec![square(-4.0, -4.0, 8.0)]
+    };
+    WindowButtons {
+        close: draw_chrome_button(canvas, 0, &[vec![(-k, -k), (k, k)], vec![(k, -k), (-k, k)]]),
+        minimize: draw_chrome_button(canvas, 1, &[vec![(-4.5, 0.0), (4.5, 0.0)]]),
+        maximize: draw_chrome_button(canvas, 2, &maximize),
     }
-    const MARGIN: i32 = 14;
-    const SIZE: u32 = 32;
-    const GAP: i32 = 8;
-    draw_button(
-        canvas,
-        font,
-        Rect::new(MARGIN + SIZE as i32 + GAP, MARGIN, SIZE, SIZE),
-        "-",
-        true,
-    )
 }
 
 /// The set's nameplate, printed into the chin left of the tube — part of the

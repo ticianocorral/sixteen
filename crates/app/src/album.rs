@@ -795,8 +795,7 @@ pub fn run(plat: &mut Platform, cab: &mut Cabinet, notes_dir: &Path) -> Result<P
             if cab.hit_close_button(ox, oy) {
                 return Ok(Pick::Quit);
             }
-            if cab.hit_minimize_button(ox, oy) {
-                cab.minimize();
+            if cab.click_window_buttons(ox, oy) {
                 continue;
             }
             if let Some(hit) = cab.hit_shelf_button(ox, oy) {

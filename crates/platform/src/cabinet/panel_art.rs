@@ -461,10 +461,7 @@ pub(super) fn draw_console_face(
             key.width() - px(6.0) as u32,
             2,
         ));
-        let st = super::ui_font::Ui::new(11.0 * s, ink)
-            .semi()
-            .italic()
-            .track(0.12);
+        let st = super::ui_font::Ui::new(11.0 * s, ink).semi().track(0.12);
         let tw = super::ui_font::measure(st, label) - st.track * st.px;
         font.text_mid(canvas, kx + (kw - tw) / 2.0, ky + kh / 2.0, st, label);
         well

@@ -6,7 +6,6 @@
 //! ever recreates the window. NTSC colour bleed is applied upstream
 //! (`sixteen-ntsc`).
 
-use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::collections::{HashMap, HashSet};
@@ -109,17 +108,10 @@ const PANEL_MIN: u32 = 260;
 const PANEL_MAX: u32 = 360;
 /// O teto do painel em telas altas (ver `panel_rect`).
 const PANEL_GROWN_MAX: u32 = 680;
-const PANEL_BG: (u8, u8, u8) = (16, 15, 14);
 const PANEL_TEXT: (u8, u8, u8) = (225, 220, 210);
-const PANEL_DIM: (u8, u8, u8) = (140, 134, 124);
 /// Warm amber for the idle screen's core warning (plan revision) — reads as
 /// "atenção" without shouting over the panel's own palette.
 const PANEL_WARN: (u8, u8, u8) = (228, 180, 90);
-/// Fill for a clickable panel button (`draw_button`) — a shade lighter than
-/// `PANEL_BG` so it reads as its own control, not flat background text (the
-/// in-TV shelf screen's flat buttons in `frame_image_zoom` use it too; the
-/// console's own three controls wear `draw_flat_key`'s plastic keys instead).
-const PANEL_BTN_BG: (u8, u8, u8) = (34, 32, 29);
 
 /// A linguagem fósforo dos botões que vivem dentro da TV (plan revision) —
 /// o violeta da chave Power/Reset (`SWITCH_PURPLE`) clareado para ler contra
@@ -250,6 +242,7 @@ pub struct Cabinet {
     modal: Option<ModalInfo>,
     /// O nível da última neve sem diálogo — a que fica atrás dele.
     last_static_level: f32,
+    /// O que o app pediu: `true` em tela cheia (inclusive a de abertura).
     fullscreen: bool,
     /// Clickable panel buttons drawn last frame, in output/canvas coordinates
     /// — `hit_panel_button` scans this. Repopulated by `present_frame`/
@@ -417,17 +410,12 @@ pub struct Cabinet {
     /// set on every screen's own entry, not just left over from whatever ran
     /// before — same pattern `clear_panel`/`set_powered` already follow.
 
-    /// Where the close button drew last frame, in output/canvas coordinates
-    /// — `hit_close_button` scans this, same pattern as `panel_buttons`.
-    /// Drawn on every screen now (plan revision: "mostrar o fechar e
-    /// minimizar em todas as telas"), next to its minimize sibling.
-    close_button: Rect,
+    /// Onde fechar/minimizar/maximizar saíram no último quadro, em
+    /// coordenadas do canvas (`hit_close_button`/`click_window_buttons`).
+    window_buttons: WindowButtons,
     /// A proporção do último quadro do jogo — a pausa redesenha a mesma
     /// cena (o jogo parado, escurecido, com o caderno por cima no tubo).
     last_aspect: f32,
-    /// The top-left minimize button's rect drawn last frame —
-    /// `hit_minimize_button` scans this.
-    minimize_button: Rect,
     /// O renderer. TEM que ser o último campo: os campos caem na ordem de
     /// declaração, e toda [`Tex`] acima precisa ser destruída com ele vivo.
     canvas: WindowCanvas,
@@ -1502,7 +1490,7 @@ impl Cabinet {
             pause: None,
             modal: None,
             last_static_level: 0.2,
-            fullscreen: false,
+            fullscreen,
             panel_buttons: Vec::new(),
             pause_buttons: Vec::new(),
             modal_buttons: Vec::new(),
@@ -1543,9 +1531,8 @@ impl Cabinet {
             update_arrows: (None, None),
             blow_buttons: Vec::new(),
             osd_queue: VecDeque::new(),
-            close_button: Rect::new(0, 0, 0, 0),
+            window_buttons: WindowButtons::none(),
             last_aspect: 0.0,
-            minimize_button: Rect::new(0, 0, 0, 0),
         })
     }
 
@@ -1638,6 +1625,12 @@ impl Cabinet {
         self.core_status = status.map(|s| s.to_string());
     }
 
+    /// Se o app está em tela cheia (o que foi pedido, não o que o
+    /// compositor fez).
+    pub fn is_fullscreen(&self) -> bool {
+        self.fullscreen
+    }
+
     pub fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
         let _ = self.canvas.window_mut().set_fullscreen(self.fullscreen);
@@ -1719,26 +1712,26 @@ impl Cabinet {
         }
     }
 
-    /// Whether an output-space point lands on the close button drawn last
-    /// frame — always `false` while `set_close_button(false)` is in effect,
-    /// even if a stale rect from an earlier screen is still sitting in
-    /// `close_button`. Coordinates from a click go through
-    /// `window_to_output` first.
+    /// Se o ponto (já convertido por `window_to_output`) cai no botão de
+    /// fechar desenhado no último quadro. Fechar é decisão de cada tela.
     pub fn hit_close_button(&self, out_x: i32, out_y: i32) -> bool {
-        self.close_button.contains_point((out_x, out_y))
+        self.window_buttons.close.contains_point((out_x, out_y))
     }
 
-    /// Whether a click (already mapped by `window_to_output`) landed on the
-    /// top-left minimize button. Screens call `minimize()` when this hits.
-    pub fn hit_minimize_button(&self, out_x: i32, out_y: i32) -> bool {
-        self.minimize_button.contains_point((out_x, out_y))
-    }
-
-    /// Iconify the window (plan revision: "botão de minimizar ao lado de
-    /// fechar") — the app keeps running; restoring is the user's click on
-    /// the Dock/taskbar, like any OS window.
-    pub fn minimize(&mut self) {
-        let _ = self.canvas.window_mut().minimize();
+    /// Um clique nos botões de minimizar e maximizar, que agem na hora e
+    /// iguais em toda tela; `true` se caiu num deles. Quem guarda a escolha
+    /// de tela cheia é o app, por [`Cabinet::is_fullscreen`].
+    pub fn click_window_buttons(&mut self, out_x: i32, out_y: i32) -> bool {
+        let p = (out_x, out_y);
+        if self.window_buttons.minimize.contains_point(p) {
+            let _ = self.canvas.window_mut().minimize();
+            true
+        } else if self.window_buttons.maximize.contains_point(p) {
+            self.toggle_fullscreen();
+            true
+        } else {
+            false
+        }
     }
 
     /// Which panel button, if any, sits under an output-space point — the
@@ -2540,8 +2533,7 @@ impl Cabinet {
         self.tv_power_buttons = Some(chin);
         // Fechar/minimizar on every screen, gameplay included (plan
         // revision: "mostrar o fechar e minimizar em todas as telas").
-        self.close_button = draw_close_button(&mut self.canvas, &mut self.font);
-        self.minimize_button = draw_minimize_button(&mut self.canvas, &mut self.font);
+        self.window_buttons = draw_window_buttons(&mut self.canvas, self.fullscreen);
         let panel_tv_on = self.tv_on();
         self.panel_buttons = draw_panel(
             &mut self.canvas,
@@ -3004,8 +2996,8 @@ impl Cabinet {
         let font = &mut self.font;
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut chin = TvChinControls::offscreen();
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
@@ -3027,16 +3019,14 @@ impl Cabinet {
             // Os controles do queixo no BMP — a captura bate com a janela
             // real, que os desenha em toda a moldura.
             chin = draw_tv_chin_controls(c, font, screen, canvas_rect.height(), chin_look);
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         self.tv_power_buttons = Some(chin);
         self.screen_tex = Some(st);
         self.bezel = Some(bezel);
@@ -3076,8 +3066,8 @@ impl Cabinet {
         let shelf_panel = self.shelf_panel.as_ref();
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut chin = TvChinControls::offscreen();
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
@@ -3104,16 +3094,14 @@ impl Cabinet {
                     draw_focus_ring(c, *r);
                 }
             }
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         self.tv_power_buttons = Some(chin);
         self.screen_tex = Some(st);
         self.bezel = Some(bezel);
@@ -3774,8 +3762,7 @@ impl Cabinet {
                 self.screen,
             );
         }
-        self.close_button = draw_close_button(&mut self.canvas, &mut self.font);
-        self.minimize_button = draw_minimize_button(&mut self.canvas, &mut self.font);
+        self.window_buttons = draw_window_buttons(&mut self.canvas, self.fullscreen);
         self.canvas.set_viewport(None);
         // Só o vidro morto é parado: ligada ou em transição há neve
         // (regerada a ~30 Hz) ou a máscara do tubo andando.
@@ -3846,8 +3833,8 @@ impl Cabinet {
         let images = &self.images;
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut chin = TvChinControls::offscreen();
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
@@ -3898,16 +3885,14 @@ impl Cabinet {
             if with_modal {
                 let _ = draw_modal(c, font, modal, screen);
             }
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         // Os rects tocam o desenho do frame da captura — na janela real o
         // próximo present_static os refaz; na captura, eles são o que um
         // clique veria neste frame congelado.
@@ -4071,8 +4056,7 @@ impl Cabinet {
             self.shelf_panel.as_ref(),
             panel,
         );
-        self.close_button = draw_close_button(&mut self.canvas, &mut self.font);
-        self.minimize_button = draw_minimize_button(&mut self.canvas, &mut self.font);
+        self.window_buttons = draw_window_buttons(&mut self.canvas, self.fullscreen);
 
         self.canvas.set_viewport(None);
         // Parado só com a estante opaca (sem neve) e nada com prazo.
@@ -4274,8 +4258,7 @@ impl Cabinet {
             chin_look,
         );
         self.tv_power_buttons = Some(chin);
-        self.close_button = draw_close_button(&mut self.canvas, &mut self.font);
-        self.minimize_button = draw_minimize_button(&mut self.canvas, &mut self.font);
+        self.window_buttons = draw_window_buttons(&mut self.canvas, self.fullscreen);
         self.canvas.set_viewport(None);
     }
 
@@ -4371,8 +4354,8 @@ impl Cabinet {
         let settings_panel = self.settings_panel.as_ref();
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
             c.set_draw_color(Color::RGB(RECESS.0, RECESS.1, RECESS.2));
@@ -4389,16 +4372,14 @@ impl Cabinet {
                 nameplate_updates,
             );
             let _ = draw_settings_panel(c, font, settings_panel, panel);
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         self.screen_tex = Some(st);
         self.bezel = Some(bezel);
         outcome.map_err(|e| PlatformError::Sdl(e.to_string()))?;
@@ -4439,8 +4420,8 @@ impl Cabinet {
         let core_status = self.core_status.as_deref();
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
             c.set_draw_color(Color::RGB(RECESS.0, RECESS.1, RECESS.2));
@@ -4470,16 +4451,14 @@ impl Cabinet {
                 tv_on,
                 nameplate,
             );
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         self.screen_tex = Some(st);
         self.bezel = Some(bezel);
         outcome.map_err(|e| PlatformError::Sdl(e.to_string()))?;

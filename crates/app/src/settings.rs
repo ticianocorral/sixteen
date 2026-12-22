@@ -123,13 +123,13 @@ enum CoreStatus {
 /// hiss...), mas o `sixteen.cfg` é gravado UMA vez, ao sair, se algo mudou
 /// — segurar uma seta num ajuste gerava uma gravação por passo.
 pub fn run(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Result<bool> {
-    // O menu de imagem da TV pode ter mudado desde a última gravação:
-    // entra no `cfg` antes, para esta gravação não salvar o valor velho.
-    crate::sync_tv_picture(cfg, cab);
+    // O menu de imagem da TV e a tela cheia podem ter mudado desde a última
+    // gravação: entram no `cfg` antes, para não salvar o valor velho.
+    let stale = crate::sync_from_cabinet(cfg, cab);
     let before = cfg.to_toml();
     let result = run_screen(plat, cab, cfg);
     plat.set_hold_pad_order(false);
-    if cfg.to_toml() != before {
+    if stale || cfg.to_toml() != before {
         if let Err(e) = cfg.save() {
             log::warn!("settings: saving config: {e}");
         }
@@ -198,8 +198,9 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
                 if cab.hit_close_button(ox, oy) {
                     return Ok(true);
                 }
-                if cab.hit_minimize_button(ox, oy) {
-                    cab.minimize();
+                if cab.click_window_buttons(ox, oy) {
+                    // a linha "Tela cheia" acompanha
+                    cfg.fullscreen = cab.is_fullscreen();
                     continue;
                 }
                 match cab.hit_settings_button(ox, oy) {
