@@ -647,8 +647,7 @@ impl RitualControls {
                     let (ox, oy) = cab.window_to_output(x, y);
                     if cab.hit_close_button(ox, oy) {
                         out.quit = true;
-                    } else if cab.hit_minimize_button(ox, oy) {
-                        cab.minimize();
+                    } else if cab.click_window_buttons(ox, oy) {
                     } else if let Some(b) = cab.hit_blow_button(ox, oy) {
                         out.clicked = Some(b);
                     } else if let Some(tv) = cab.hit_tv_controls(ox, oy) {

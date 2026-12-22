@@ -173,3 +173,25 @@ Abertura de ROMs `.zip` e do pacote do core snes9x: [zip](https://github.com/zip
 A ROM do Cheat Genius (`crates/app/cheat_genius/`) usa a fonte bitmap 8x8
 `font8x8_basic` de Daniel Hepper (`font8x8_basic.h`, domínio público, derivada
 das fontes VGA de Marcel Sondaar / IBM, também domínio público).
+
+## Inter (SIL Open Font License 1.1)
+
+O texto da interface (painel, estante, configurações, pausa) usa a fonte
+[Inter](https://github.com/rsms/inter) v4.1 — Copyright (c) 2016 The Inter
+Project Authors — sob a **SIL Open Font License 1.1**. Os arquivos
+`Inter-Regular.ttf`, `Inter-SemiBold.ttf` e `Inter-Bold.ttf` vão embutidos no
+binário a partir de `crates/platform/assets/fonts/`, junto com o texto da
+licença (`Inter-LICENSE.txt`).
+
+## VT323 (SIL Open Font License 1.1)
+
+Os dígitos de visor (o relógio da sessão e os números do canal da TV) usam a
+[VT323](https://github.com/google/fonts/tree/main/ofl/vt323) — Copyright 2011,
+The VT323 Project Authors — sob a **SIL Open Font License 1.1**.
+`VT323-Regular.ttf` vai embutida no binário a partir de
+`crates/platform/assets/fonts/`, com o texto da licença (`VT323-LICENSE.txt`).
+
+## fontdue (crate Rust)
+
+Rasterização da Inter e da VT323: [fontdue](https://github.com/mooman219/fontdue)
+(MIT/Apache-2.0/Zlib).

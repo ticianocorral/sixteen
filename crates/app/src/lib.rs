@@ -28,6 +28,7 @@ pub mod exemplo;
 pub mod genius;
 pub mod idle;
 pub mod imgutil;
+mod key_legend;
 pub mod manual;
 pub mod migrar;
 pub mod night_pick;
@@ -64,13 +65,16 @@ pub fn apply_tv_settings(cfg: &config::Config, cab: &mut Cabinet) {
     });
 }
 
-/// Traz o que o menu de imagem da TV ajustou para o `cfg`; `true` se
-/// mudou (aí vale gravar).
-pub fn sync_tv_picture(cfg: &mut config::Config, cab: &Cabinet) -> bool {
+/// Traz para o `cfg` o que se ajusta direto no gabinete, fora das
+/// configurações: o menu de imagem da TV e a tela cheia (botão de
+/// maximizar). `true` se algo mudou (aí vale gravar).
+pub fn sync_from_cabinet(cfg: &mut config::Config, cab: &Cabinet) -> bool {
     let p = cab.picture();
     let now = [p.brilho, p.contraste, p.cor, p.nitidez];
-    let changed = cfg.tv_picture != now;
+    let full = cab.is_fullscreen();
+    let changed = cfg.tv_picture != now || cfg.fullscreen != full;
     cfg.tv_picture = now;
+    cfg.fullscreen = full;
     changed
 }
 

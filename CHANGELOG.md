@@ -9,6 +9,48 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ## [Não lançado]
 
+## [3.0.0] - 2026-12-22
+
+A sala redesenhada: a TV, o painel e o console foram refeitos, mantendo a
+simulação de sempre (cartucho, POWER, RESET, tubo).
+
+### Adicionado
+
+- **Várias notas fixadas.** Dá para fixar mais de um print e mais de uma
+  anotação; o painel mostra um de cada, com setas para trocar.
+- **Cheats à vista.** Logo acima do console, uma luz diz quantos e quais
+  cheats estão valendo, ou que não há nenhum. No Cheat Genius ela acende na
+  hora e mostra qual botão do seu controle ou teclado liga o código.
+- **Cheat Genius opcional**: a tela pode ser desligada em Configurações →
+  jogo; o jogo abre direto e a escolha salva continua guardada.
+- Botão de maximizar ao lado de fechar e minimizar; os três aparecem em
+  todas as telas, em janela e em tela cheia.
+- Tela em alta densidade (Retina): textos e formas na resolução do monitor.
+
+### Alterado
+
+- **TV**: o mesmo vidro 4:3 em todas as telas (jogo, desligada, estante e
+  configurações), imagem maior e controles maiores no queixo.
+- **Painel do jogo** em nova ordem: logo, comandos, notas fixadas, console
+  e tempo de sessão. Cresce até 500 px em telas altas.
+- **Console** redesenhado, com o cartucho entrando no slot, POWER que fica
+  na posição e RESET que volta.
+- Caderno de anotações e as janelas de salvar, carregar, print e menu agora
+  ficam dentro da TV, no estilo do sistema.
+- Configurações, controles e estante no novo visual, com as fontes Inter e
+  VT323 (SIL Open Font License).
+- Anotações novas têm até 120 caracteres; as antigas maiores continuam
+  inteiras.
+
+### Corrigido
+
+- Print fixado aparecia cortado no painel e no caderno.
+- A primeira troca da opção "Tela cheia" não tinha efeito quando o app já
+  abria em tela cheia.
+- Minimizar não respondia em algumas telas (manual do console, sugestão da
+  noite, sair).
+- O painel contava os cheats salvos mesmo quando não estavam valendo.
+
 ## [2.0.0] - 2026-12-11
 
 Primeira versão final da 2.0: um arquivo `.sixt` por jogo (ver a

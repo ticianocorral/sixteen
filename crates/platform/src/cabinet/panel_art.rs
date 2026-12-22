@@ -22,8 +22,8 @@ pub(super) fn draw_image_absolute(
     let dh = (ihf * scale).round() as i32;
     let dx = x + (bw as i32 - dw) / 2;
     let dy = y + (bh as i32 - dh) / 2;
-    let _ = canvas.copy(
-        &img.tex,
+    img.copy_to(
+        canvas,
         None,
         Rect::new(dx, dy, dw.max(1) as u32, dh.max(1) as u32),
     );
@@ -42,6 +42,7 @@ pub(super) fn draw_image_absolute(
 /// The cartridge enters the frame from above and sinks into the mouth,
 /// which occludes everything past its top edge — the clip trick that keeps
 /// the seated cartridge's base hidden inside the console.
+#[cfg(test)]
 pub(super) fn panel_slot_base(block: Rect) -> Rect {
     let bh = (block.height() as f32 * 0.40).round() as u32;
     Rect::new(
@@ -55,6 +56,7 @@ pub(super) fn panel_slot_base(block: Rect) -> Rect {
 /// The slot opening: a dark band across the base's top edge, near the base's
 /// full width — where the cartridge enters and below which it is never
 /// drawn. Its top edge is the clip line the cartridge art is drawn against.
+#[cfg(test)]
 pub(super) fn panel_slot_mouth(block: Rect, base: Rect) -> Rect {
     Rect::new(
         block.x() + 4,
@@ -132,114 +134,343 @@ pub(super) fn panel_cartridge_rects(
     (dst, clip)
 }
 
-/// Draw the slot's console furniture into `block`: the loading base as a
-/// light-grey slab across the block's bottom (a darker grounding line along
-/// its bottom edge), the bezel ring and near-black mouth across the base's
-/// top edge, and — on the base face, left-aligned — the console tag
-/// wordmark when one is loaded (`SLOT_TAG_IMG`, plan revision: "imagem
-/// console-tag... na base do cartucho, alinhado a esquerda"), a bare
-/// dust-shield groove otherwise. Used by the game panel's seated cartridge
-/// (`draw_panel_slot`) — o painel idle não tem mais console (plan revision:
-/// "remover o console da tela inicial"). Returns the mouth rect — the lip
-/// line where a cartridge crosses into the console.
-pub(super) fn draw_slot_furniture(
-    canvas: &mut WindowCanvas,
-    images: &ImageMap,
-    block: Rect,
-) -> Rect {
-    let fill = |canvas: &mut WindowCanvas, color: (u8, u8, u8), r: Rect| {
-        canvas.set_draw_color(Color::RGB(color.0, color.1, color.2));
-        let _ = canvas.fill_rect(r);
-    };
-    let base = panel_slot_base(block);
-    let mouth = panel_slot_mouth(block, base);
-
-    fill(canvas, SLOT_SHELL, base);
-    fill(
-        canvas,
-        SLOT_SHELL_EDGE,
-        Rect::new(
-            base.x(),
-            base.bottom() - 3,
-            base.width(),
-            3.min(base.height()).max(1),
-        ),
-    );
-
-    let bezel = Rect::new(
-        mouth.x() - 3,
-        mouth.y() - 3,
-        mouth.width() + 6,
-        mouth.height() + 6,
-    );
-    fill(canvas, SLOT_BEZEL, bezel);
-    fill(canvas, SLOT_MOUTH, mouth);
-
-    // The free strip of base face between the opening and the grounding
-    // edge — the tag's home when one is loaded, the bare groove otherwise.
-    let zone_top = mouth.bottom() + 8;
-    let zone_bottom = base.bottom() - 6;
-    let zone_h = (zone_bottom - zone_top).max(1) as f32;
-    if let Some(tag) = images.get(&SLOT_TAG_IMG) {
-        // Fit the wordmark's opaque body into the strip, left-aligned on the
-        // base with a 10px margin, capped so it stays a badge — not a
-        // billboard — even on wide panels.
-        let (tcx, tcy, tcw, tch) = tag.content;
-        let (tcw, tch) = (tcw.max(1), tch.max(1));
-        let max_h = zone_h.min((base.width() as f32 * 0.16).min(44.0));
-        let scale = (max_h / tch as f32).min(((base.width() - 20).max(1)) as f32 / tcw as f32);
-        let tw = (tcw as f32 * scale).round().max(1.0) as u32;
-        let th = (tch as f32 * scale).round().max(1.0) as u32;
-        let src = Rect::new(tcx as i32, tcy as i32, tcw.min(tag.w), tch.min(tag.h));
-        let dst = Rect::new(
-            base.x() + 10,
-            zone_top + ((zone_h - th as f32) / 2.0).round() as i32,
-            tw,
-            th,
-        );
-        let _ = canvas.copy(&tag.tex, src, dst);
-    } else {
-        fill(
-            canvas,
-            SLOT_RIDGE,
-            Rect::new(
-                base.x() + 10,
-                zone_top + 6,
-                base.width().saturating_sub(20),
-                3,
-            ),
-        );
-    }
-    mouth
+/// Altura do console do painel para uma largura `w` — as proporções do
+/// mockup (280 × 214: 66 de cartucho em pé acima do corpo, 148 de corpo).
+pub(super) fn console_face_height(w: u32) -> u32 {
+    (w as f32 * (214.0 + CART_LIFT) / 280.0).round() as u32
 }
 
-/// Draw the panel's cartridge block as the console seen from the front,
-/// with the game's cartridge art standing in its slot (plan revision —
-/// the reference photo: cartridge upright, plugged into the loading base,
-/// the base keeping the light-grey plastic colours this panel already
-/// used). `t`/`ejecting` come from `PanelInfo::cartridge_motion` (`None`
-/// outside the animation means seated, i.e. `t = 1.0`): the cartridge
-/// drops into the mouth on insert and back up out of it on eject, right
-/// where the cartridge always lives during gameplay. Requires
-/// `PANEL_CARTRIDGE_IMG` to be loaded — `draw_panel` only calls this under
-/// `has_cartridge`.
-pub(super) fn draw_panel_slot(
+/// Folga acima do cartucho em pé além dos 66 do protótipo (em unidades do
+/// console de 280): o cartucho agora ocupa a boca do slot inteira (~245 px,
+/// perto do tamanho da 2.0) e encosta na logo sem ela.
+const CART_LIFT: f32 = 20.0;
+
+/// Uma placa com cantos arredondados, linha a linha (o mesmo truque de
+/// `corner_inset` do resto da UI).
+fn fill_round(canvas: &mut WindowCanvas, r: Rect, radius: i32, c: (u8, u8, u8)) {
+    canvas.set_draw_color(Color::RGB(c.0, c.1, c.2));
+    let h = r.height() as i32;
+    for row in 0..h {
+        let inset = super::controls::corner_inset(row, h, radius);
+        let w = r.width() as i32 - 2 * inset;
+        if w > 0 {
+            let _ = canvas.fill_rect(Rect::new(r.x() + inset, r.y() + row, w as u32, 1));
+        }
+    }
+}
+
+/// O console visto de frente, como no mockup: face cinza de cantos retos,
+/// a boca do slot com o cartucho inteiro afundando metade nela, o logo
+/// impresso à esquerda e o LED à direita, a linha do painel com a faixa
+/// central do EJECT, e POWER e RESET roxos em poços — POWER fica em cima
+/// ligado, RESET mora embaixo e sobe enquanto apertado. `t`/`ejecting` são
+/// os mesmos de `draw_panel_slot`. Devolve os botões para o hit-test.
+#[allow(clippy::too_many_arguments)] // canvas/images + o estado do console
+pub(super) fn draw_console_face(
     canvas: &mut WindowCanvas,
+    font: &mut super::ui_font::Fonts,
     images: &ImageMap,
     block: Rect,
     t: f32,
     ejecting: bool,
-) {
-    let mouth = draw_slot_furniture(canvas, images, block);
-
-    let Some(art) = images.get(&PANEL_CARTRIDGE_IMG) else {
-        return;
+    powered: bool,
+    reset_pressed: bool,
+    eject_label: &str,
+) -> Vec<(PanelButton, Rect)> {
+    const BODY: (u8, u8, u8) = (201, 200, 205);
+    const BODY_HI: (u8, u8, u8) = (226, 225, 229);
+    const BODY_LO: (u8, u8, u8) = (152, 151, 160);
+    const LIP_BACK: (u8, u8, u8) = (163, 162, 170);
+    const LIP_FRONT: (u8, u8, u8) = (181, 180, 187);
+    const LINE: (u8, u8, u8) = (142, 141, 150);
+    const STRIP: (u8, u8, u8) = (180, 179, 186);
+    const WELL: (u8, u8, u8) = (163, 162, 170);
+    const EJECT_KEY: (u8, u8, u8) = (163, 162, 170);
+    const EJECT_INK: (u8, u8, u8) = (95, 94, 103);
+    let s = block.width() as f32 / 280.0;
+    let px = |v: f32| (v * s).round() as i32;
+    // `full` inclui o espaço extra do cartucho em pé; `block` é o console
+    // do protótipo (280 × 214) logo abaixo dele.
+    let full = block;
+    let block = Rect::new(
+        full.x(),
+        full.bottom() - px(214.0),
+        full.width(),
+        px(214.0).max(1) as u32,
+    );
+    let at = |x: f32, y: f32, w: f32, h: f32| {
+        Rect::new(
+            block.x() + px(x),
+            block.y() + px(y),
+            px(w).max(1) as u32,
+            px(h).max(1) as u32,
+        )
     };
-    let (dst, clip) = panel_cartridge_rects(t, ejecting, block, mouth, art.w, art.h, art.content);
-    // Everything below the mouth's top edge is "inside the console" — the
-    // clip seats the cartridge into the slot instead of drawing over it.
-    // Reset right after, like every other shared-state user here.
-    canvas.set_clip_rect(Some(clip));
-    let _ = canvas.copy(&art.tex, None, dst);
-    canvas.set_clip_rect(None);
+    let fill = |canvas: &mut WindowCanvas, r: Rect, c: (u8, u8, u8)| {
+        canvas.set_draw_color(Color::RGB(c.0, c.1, c.2));
+        let _ = canvas.fill_rect(r);
+    };
+
+    // a sombra do corpo na mesa (0 14px 26px), em faixas que somem
+    let body = at(0.0, 66.0, 280.0, 148.0);
+    for i in 0..26 {
+        let a = (140.0 * (1.0 - i as f32 / 26.0).powi(2)) as u8;
+        canvas.set_draw_color(Color::RGBA(0, 0, 0, a / 3));
+        let grow = i / 2;
+        let _ = canvas.fill_rect(Rect::new(
+            body.x() - grow,
+            body.bottom() + i - 12,
+            body.width() + 2 * grow as u32,
+            1,
+        ));
+    }
+    // corpo, com a luz no topo e o pé mais escuro
+    fill(canvas, body, BODY);
+    fill(canvas, at(0.0, 66.0, 280.0, 3.0), BODY_HI);
+    fill(canvas, at(0.0, 208.0, 280.0, 6.0), BODY_LO);
+    // boca do slot: moldura de trás e o fundo escuro
+    fill(canvas, at(17.0, 71.0, 246.0, 26.0), LIP_BACK);
+    fill(canvas, at(20.0, 74.0, 240.0, 20.0), SLOT_MOUTH);
+
+    // o cartucho inteiro, cortado na borda da frente da boca
+    let front = at(17.0, 84.0, 246.0, 13.0);
+    if let Some(art) = images.get(&PANEL_CARTRIDGE_IMG) {
+        let stand = Rect::new(
+            block.x() + px(15.0),
+            full.y(),
+            px(250.0).max(1) as u32,
+            (front.bottom() - full.y()).max(1) as u32,
+        );
+        let (dst, _) = panel_cartridge_rects(t, ejecting, stand, front, art.w, art.h, art.content);
+        canvas.set_clip_rect(Some(Rect::new(
+            full.x(),
+            0,
+            full.width(),
+            front.y().max(1) as u32,
+        )));
+        // Ele desce inteiro por cima do que estiver acima do console; longe
+        // do slot é invisível e aparece no começo da descida.
+        let (_, cy, _, ch) = art.content;
+        let k = dst.height() as f32 / art.h.max(1) as f32;
+        let entered = dst.y() as f32 + (cy + ch) as f32 * k - full.y() as f32;
+        let alpha = entered / (ch.max(1) as f32 * k * 0.3);
+        if alpha > 0.0 {
+            art.copy_faded(canvas, dst, alpha.min(1.0));
+        }
+        canvas.set_clip_rect(None);
+    }
+    // a borda da frente da boca, por cima do cartucho
+    fill(canvas, front, LIP_FRONT);
+    fill(
+        canvas,
+        Rect::new(front.x(), front.y(), front.width(), 1),
+        BODY_HI,
+    );
+    fill(
+        canvas,
+        Rect::new(front.x(), front.bottom(), front.width(), 1),
+        LINE,
+    );
+
+    // o logo impresso, à esquerda, e o LED à direita
+    if let Some(tag) = images.get(&SLOT_TAG_IMG) {
+        let (tcx, tcy, tcw, tch) = tag.content;
+        let (tcw, tch) = (tcw.max(1), tch.max(1));
+        let tw = px(70.0).max(1) as u32;
+        let th = ((tw as f32) * tch as f32 / tcw as f32).round().max(1.0) as u32;
+        let src = Rect::new(tcx as i32, tcy as i32, tcw.min(tag.w), tch.min(tag.h));
+        let dst = Rect::new(block.x() + px(18.0), block.y() + px(112.0), tw, th);
+        tag.copy_to(canvas, Some(src), dst);
+        // opacity 0.8 no protótipo: a logo mora sobre o corpo liso, então
+        // 20% da cor do corpo por cima dá o mesmo resultado
+        canvas.set_draw_color(Color::RGBA(BODY.0, BODY.1, BODY.2, 51));
+        let _ = canvas.fill_rect(dst);
+    }
+    let led = (block.x() + px(255.5), block.y() + px(115.5));
+    let lr = px(3.5).max(2);
+    let (led_c, glow) = if powered {
+        ((255, 59, 48), Some((255, 59, 48)))
+    } else {
+        ((94, 43, 40), None)
+    };
+    if let Some(g) = glow {
+        canvas.set_blend_mode(sdl3::render::BlendMode::Blend);
+        canvas.set_draw_color(Color::RGBA(g.0, g.1, g.2, 60));
+        let gr = lr * 2 + 1;
+        for dy in -gr..=gr {
+            let half = ((gr * gr - dy * dy) as f32).sqrt() as i32;
+            let _ = canvas.fill_rect(Rect::new(
+                led.0 - half,
+                led.1 + dy,
+                (half * 2 + 1) as u32,
+                1,
+            ));
+        }
+        canvas.set_blend_mode(sdl3::render::BlendMode::Blend);
+    }
+    canvas.set_draw_color(Color::RGB(led_c.0, led_c.1, led_c.2));
+    for dy in -lr..=lr {
+        let half = ((lr * lr - dy * dy) as f32).sqrt() as i32;
+        let _ = canvas.fill_rect(Rect::new(
+            led.0 - half,
+            led.1 + dy,
+            (half * 2 + 1) as u32,
+            1,
+        ));
+    }
+
+    // a linha do painel e a faixa central do EJECT (alarga para o rótulo)
+    fill(canvas, at(0.0, 146.0, 280.0, 1.0), LINE);
+    let eject_st =
+        super::ui_font::Ui::new(8.0 * s, if powered { (138, 137, 146) } else { EJECT_INK })
+            .bold()
+            .track(0.12);
+    let label_w = super::ui_font::measure(eject_st, eject_label);
+    let eject_w = (px(42.0) as u32).max(label_w.ceil() as u32 + 8);
+    let strip_w = (px(52.0) as u32).max(eject_w + px(10.0) as u32);
+    let mid = block.x() + block.width() as i32 / 2;
+    let strip = Rect::new(
+        mid - strip_w as i32 / 2,
+        block.y() + px(146.0),
+        strip_w,
+        px(62.0) as u32,
+    );
+    fill(canvas, strip, STRIP);
+    fill(
+        canvas,
+        Rect::new(strip.x(), strip.y(), 1, strip.height()),
+        LINE,
+    );
+    fill(
+        canvas,
+        Rect::new(strip.right() - 1, strip.y(), 1, strip.height()),
+        LINE,
+    );
+    let eject = Rect::new(
+        mid - eject_w as i32 / 2,
+        block.y() + px(169.0),
+        eject_w,
+        px(18.0).max(12) as u32,
+    );
+    fill_round(canvas, eject, px(3.0), EJECT_KEY);
+    // inset 0 1px 0 branco .45 e inset 0 -2px 0 preto .18
+    canvas.set_draw_color(Color::RGBA(255, 255, 255, 115));
+    let _ = canvas.fill_rect(Rect::new(eject.x() + 2, eject.y(), eject.width() - 4, 1));
+    canvas.set_draw_color(Color::RGBA(0, 0, 0, 46));
+    let _ = canvas.fill_rect(Rect::new(
+        eject.x() + 1,
+        eject.bottom() - 2,
+        eject.width() - 2,
+        2,
+    ));
+    // o letter-spacing soma depois da última letra: centra sem ele
+    let tw = label_w - eject_st.track * eject_st.px;
+    font.text_mid(
+        canvas,
+        eject.x() as f32 + (eject.width() as f32 - tw) / 2.0,
+        eject.y() as f32 + eject.height() as f32 / 2.0 - 1.0,
+        eject_st,
+        eject_label,
+    );
+
+    // POWER e RESET: chave roxa num poço; em cima = ligado / apertado
+    let switch = |canvas: &mut WindowCanvas,
+                  font: &mut super::ui_font::Fonts,
+                  wx: f32,
+                  label: &str,
+                  up: bool,
+                  lit: bool|
+     -> Rect {
+        let well = at(wx, 154.0, 94.0, 48.0);
+        // 0 1px 0 branco .5 embaixo do poço
+        super::ui_shapes::round_rect(
+            canvas,
+            well.x() as f32,
+            well.y() as f32 + 1.0,
+            well.width() as f32,
+            well.height() as f32,
+            9.0 * s,
+            (255, 255, 255, 128),
+        );
+        super::ui_shapes::round_rect(
+            canvas,
+            well.x() as f32,
+            well.y() as f32,
+            well.width() as f32,
+            well.height() as f32,
+            9.0 * s,
+            (WELL.0, WELL.1, WELL.2, 255),
+        );
+        // inset 0 2px 4px preto .35: a sombra de dentro, no topo
+        for (k, a) in [(0, 90u8), (1, 60), (2, 35), (3, 15)] {
+            canvas.set_draw_color(Color::RGBA(0, 0, 0, a));
+            let _ = canvas.fill_rect(Rect::new(
+                well.x() + px(6.0),
+                well.y() + k,
+                well.width() - px(12.0) as u32,
+                1,
+            ));
+        }
+        let key_y = if up { 157.0 } else { 171.0 };
+        let key = at(wx + 4.0, key_y, 86.0, 28.0);
+        let (kx, ky, kw, kh) = (
+            key.x() as f32,
+            key.y() as f32,
+            key.width() as f32,
+            key.height() as f32,
+        );
+        let r = 7.0 * s;
+        let (top, bot, shadow, hi, ink) = if lit {
+            (
+                (114, 102, 201),
+                (84, 70, 168),
+                (54, 42, 122),
+                (156, 146, 230),
+                (216, 210, 255),
+            )
+        } else {
+            (
+                (104, 98, 150),
+                (78, 72, 122),
+                (48, 44, 84),
+                (138, 132, 184),
+                (172, 166, 206),
+            )
+        };
+        super::ui_shapes::round_rect(
+            canvas,
+            kx,
+            ky + 2.0,
+            kw,
+            kh,
+            r,
+            (shadow.0, shadow.1, shadow.2, 255),
+        );
+        super::ui_shapes::round_rect_vgradient(canvas, kx, ky, kw, kh, r, top, bot);
+        canvas.set_draw_color(Color::RGB(hi.0, hi.1, hi.2));
+        let _ = canvas.fill_rect(Rect::new(
+            key.x() + px(5.0),
+            key.y(),
+            key.width() - px(10.0) as u32,
+            1,
+        ));
+        canvas.set_draw_color(Color::RGBA(0, 0, 0, 51));
+        let _ = canvas.fill_rect(Rect::new(
+            key.x() + px(3.0),
+            key.bottom() - 2,
+            key.width() - px(6.0) as u32,
+            2,
+        ));
+        let st = super::ui_font::Ui::new(11.0 * s, ink).semi().track(0.12);
+        let tw = super::ui_font::measure(st, label) - st.track * st.px;
+        font.text_mid(canvas, kx + (kw - tw) / 2.0, ky + kh / 2.0, st, label);
+        well
+    };
+    let power = switch(canvas, font, 12.0, "POWER", powered, true);
+    let reset = switch(canvas, font, 174.0, "RESET ▴", reset_pressed, powered);
+    vec![
+        (PanelButton::Power, power),
+        (PanelButton::Eject, eject),
+        (PanelButton::Reset, reset),
+    ]
 }

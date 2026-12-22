@@ -605,7 +605,7 @@ fn amb_can_close(queued: Option<usize>) -> bool {
 /// burn-in e o menu OSD.
 pub(super) fn draw_glass(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     mesh: &CrtMesh,
     screen: Rect,
     view: &GlassView,
@@ -716,7 +716,7 @@ fn build_glass_sheen(screen: Rect, warp: f32, key: (i32, i32, u32, u32, u32)) ->
 /// segmentos e o número.
 fn draw_picture_menu(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     screen: Rect,
     picture: Picture,
     selected: usize,
@@ -728,7 +728,7 @@ fn draw_picture_menu(
     let mut y = screen.y() + 40;
     let dim = (36, 150, 48);
     let shadow = (12, 14, 12);
-    let text = |canvas: &mut WindowCanvas, font: &mut Texture, x: i32, y: i32, c, s: &str| {
+    let text = |canvas: &mut WindowCanvas, font: &mut Fonts, x: i32, y: i32, c, s: &str| {
         draw_text_absolute(
             canvas,
             font,

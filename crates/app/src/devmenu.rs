@@ -140,6 +140,7 @@ pub fn run(plat: &mut Platform, cab: &mut Cabinet) -> Result<bool> {
             if cab.hit_close_button(ox, oy) {
                 return Ok(true);
             }
+            cab.click_window_buttons(ox, oy);
             if let Some((sx, sy)) = cab.hit_screen_point(ox, oy) {
                 let (w, h) = cab.screen_size();
                 if in_rect(sx, sy, install_rect(w, h)) {

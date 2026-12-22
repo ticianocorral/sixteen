@@ -647,6 +647,7 @@ pub fn run(
                 if cab.hit_close_button(ox, oy) {
                     return Ok(IdleExit::Quit);
                 }
+                cab.click_window_buttons(ox, oy);
             }
             cab.frame_idle_2d(SETUP_BG, draw_quit_confirm);
             crate::runner::pace_ui(&mut next, frame, plat, cab);
@@ -664,8 +665,7 @@ pub fn run(
                 if cab.hit_close_button(ox, oy) {
                     return Ok(IdleExit::Quit);
                 }
-                if cab.hit_minimize_button(ox, oy) {
-                    cab.minimize();
+                if cab.click_window_buttons(ox, oy) {
                     continue;
                 }
                 let (sx, sy) = cab.window_to_screen(x, y);
@@ -781,6 +781,7 @@ pub fn run(
                 if cab.hit_close_button(ox, oy) {
                     return Ok(IdleExit::Quit);
                 }
+                cab.click_window_buttons(ox, oy);
                 if cab.hit_panel_button(ox, oy) == Some(PanelButton::ConsoleManual) {
                     close = true;
                 }
@@ -835,6 +836,7 @@ pub fn run(
                 if cab.hit_close_button(ox, oy) {
                     return Ok(IdleExit::Quit);
                 }
+                cab.click_window_buttons(ox, oy);
                 if let Some((sx, sy)) = cab.hit_screen_point(ox, oy) {
                     let (btn, voltar) = update_rects;
                     if in_update_rect(sx, sy, voltar) {
@@ -922,8 +924,7 @@ pub fn run(
             if cab.hit_close_button(ox, oy) {
                 return Ok(IdleExit::Quit);
             }
-            if cab.hit_minimize_button(ox, oy) {
-                cab.minimize();
+            if cab.click_window_buttons(ox, oy) {
                 continue;
             }
             // Os controles físicos da TV (plan revision): o knob POWER

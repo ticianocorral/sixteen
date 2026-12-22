@@ -118,6 +118,14 @@
     <category>Emulator</category>
   </categories>
   <releases>
+    <release version="3.0.0" date="2026-12-22">
+      <description>
+        <p>A redesigned room: new TV, side panel and console, a bigger game
+        picture, and the notebook and dialogs inside the TV.</p>
+        <p>Pin several screenshots and notes, see which cheats are on, and
+        use the close, minimize and maximize buttons on every screen.</p>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-12-11">
       <description>
         <p>Every game is now a single .sixt file holding the ROM, box,

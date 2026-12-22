@@ -6,7 +6,6 @@
 //! ever recreates the window. NTSC colour bleed is applied upstream
 //! (`sixteen-ntsc`).
 
-use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::collections::{HashMap, HashSet};
@@ -29,14 +28,18 @@ mod chrome;
 mod controls;
 mod geometry;
 mod looks;
+mod modal;
 mod osk;
 mod panel;
 mod panel_art;
+mod panel_game;
+mod panel_shelf;
 mod pause;
 mod rf;
-mod snes_font;
 mod text;
 mod tv;
+pub mod ui_font;
+pub(crate) mod ui_shapes;
 
 pub use blow::{BlowButton, BlowScene, Dust};
 pub use looks::{ScreenLines, ScreenLook};
@@ -50,11 +53,14 @@ use chrome::*;
 use controls::*;
 use geometry::*;
 use looks::LookState;
+use modal::draw_modal;
 pub use osk::{layout as osk_layout, Osk, OskAct, OskLayout, OskOutcome, TextField};
 use panel::*;
 use panel_art::*;
+use panel_shelf::draw_shelf_panel;
 use pause::*;
 use text::*;
+use ui_font::Fonts;
 
 /// CRT tube shape. `WARP` is how hard the edges bow (0 = flat); `VIGNETTE` is
 /// how much the corners darken; `GRID` is the mesh resolution.
@@ -65,9 +71,12 @@ const CRT_GRID: usize = 32;
 /// Cabinet around the tube. The screen is inset from the window by these
 /// fractions (a bit more at the bottom for the "chin"); everything outside is
 /// the cabinet face, chamfered down to a near-black recess at the screen edge.
-const BEZEL_SIDE: f32 = 0.070;
-const BEZEL_TOP: f32 = 0.050;
-const BEZEL_CHIN: f32 = 0.095;
+const BEZEL_SIDE: f32 = 0.040;
+const BEZEL_TOP: f32 = 0.015;
+const BEZEL_CHIN: f32 = 0.085;
+/// O queixo quando sobra altura (janela, onde quem limita o vidro é a
+/// largura): os botões da TV no tamanho do protótipo, 106 em 800.
+const BEZEL_CHIN_ROOMY: f32 = 0.1325;
 /// Cabinet face — dark warm-grey plastic. Reads as a surface, still far darker
 /// than a lit game screen (plan §3.2).
 const CABINET: (u8, u8, u8) = (40, 37, 33);
@@ -90,147 +99,19 @@ const PANEL_CONSOLE_LOGO_IMG: u64 = u64::MAX - 5;
 /// via `Cabinet::set_slot_tag`, not per-game).
 const SLOT_TAG_IMG: u64 = u64::MAX - 6;
 
-/// The pause book: two pages, not warped by the tube — a dedicated screen
-/// (plan §3.2/§3.4), not cabinet furniture, so it replaces the whole window
-/// rather than sharing space with the panel/cartridge/brand.
-const PAUSE_MARGIN: f32 = 0.06;
-const PAUSE_GAP: f32 = 0.02;
-const PAUSE_TOP: f32 = 0.08;
-
 /// The side panel: a column of plain widgets beside the tube during play —
 /// not warped, drawn straight on the window (plan §2's presentation order,
 /// §3.2). A fixed fraction of the window, clamped so it neither disappears on
 /// a small window nor swallows a huge one.
-const PANEL_FRAC: f32 = 0.25;
+const PANEL_FRAC: f32 = 0.28125;
 const PANEL_MIN: u32 = 260;
-const PANEL_MAX: u32 = 520;
-const PANEL_BG: (u8, u8, u8) = (16, 15, 14);
+const PANEL_MAX: u32 = 360;
+/// O teto do painel em telas altas (ver `panel_rect`).
+const PANEL_GROWN_MAX: u32 = 680;
 const PANEL_TEXT: (u8, u8, u8) = (225, 220, 210);
-const PANEL_DIM: (u8, u8, u8) = (140, 134, 124);
 /// Warm amber for the idle screen's core warning (plan revision) — reads as
 /// "atenção" without shouting over the panel's own palette.
 const PANEL_WARN: (u8, u8, u8) = (228, 180, 90);
-/// Fill for a clickable panel button (`draw_button`) — a shade lighter than
-/// `PANEL_BG` so it reads as its own control, not flat background text (the
-/// in-TV shelf screen's flat buttons in `frame_image_zoom` use it too; the
-/// console's own three controls wear `draw_flat_key`'s plastic keys instead).
-const PANEL_BTN_BG: (u8, u8, u8) = (34, 32, 29);
-
-/// The console's own controls — Eject (`draw_eject_button`) and the
-/// Power/Reset thumbs (`draw_rocker`) — wear the flat matte key
-/// (`draw_flat_key`): a plain rectangle with softly rounded corners and no
-/// gloss anywhere, like the real hardware's plastic (plan revision). The
-/// palettes carry the key's body/outline plus the debossed-oval shades —
-/// `draw_rocker_thumb` presses one into the Power/Reset faces; Eject's key
-/// is plain and never reads them. `*_LIT` is a control that would do
-/// something right now, `*_DIM` inert grey for one that wouldn't. Every
-/// other panel button stays a plain flat `draw_button`.
-struct FlatKeyPalette {
-    /// Dark rim where the key meets the panel — the button's "seating".
-    outline: (u8, u8, u8),
-    /// The key's flat face colour.
-    body: (u8, u8, u8),
-    /// The oval's recessed floor.
-    floor: (u8, u8, u8),
-    /// The oval's shadowed top wall.
-    wall_dark: (u8, u8, u8),
-    /// The oval's bottom wall, catching a little of the top-down light.
-    wall_lit: (u8, u8, u8),
-    /// Label colour, tuned to hold up on the flat face.
-    text: (u8, u8, u8),
-}
-/// Power/Reset: the switch violet, same as ever.
-const ROCKER_LIT: FlatKeyPalette = FlatKeyPalette {
-    outline: (24, 16, 42),
-    body: SWITCH_PURPLE,
-    floor: SWITCH_THUMB_FLOOR,
-    wall_dark: SWITCH_THUMB_WALL_DARK,
-    wall_lit: SWITCH_THUMB_WALL_LIT,
-    text: (243, 240, 232),
-};
-/// Power/Reset inert: the same key in grey plastic.
-const ROCKER_DIM: FlatKeyPalette = FlatKeyPalette {
-    outline: (10, 10, 9),
-    body: (60, 57, 53),
-    floor: SWITCH_THUMB_FLOOR_DIM,
-    wall_dark: SWITCH_THUMB_WALL_DARK_DIM,
-    wall_lit: SWITCH_THUMB_WALL_LIT_DIM,
-    text: PANEL_DIM,
-};
-/// Eject: the cartridge's own grey plastic (plan revision: "o cinza do
-/// cartucho (mais escuro)") — sampled off the real scans the app shows in
-/// the slot (`assets/cartridge/*.png` cluster around RGB 138,132,138: a
-/// cool mid-dark grey, a step below the console's light shell). The deboss
-/// shades sit unused; the oval lives on the Power/Reset keys only.
-const EJECT_LIT: FlatKeyPalette = FlatKeyPalette {
-    outline: (62, 59, 66),
-    body: (138, 132, 138),
-    floor: (118, 112, 118),
-    wall_dark: (98, 93, 99),
-    wall_lit: (126, 120, 126),
-    text: (236, 233, 228),
-};
-/// Eject inert: a step darker so the live/inert distinction survives.
-const EJECT_DIM: FlatKeyPalette = FlatKeyPalette {
-    outline: (26, 25, 28),
-    body: (95, 91, 99),
-    floor: (80, 77, 84),
-    wall_dark: (64, 61, 67),
-    wall_lit: (88, 84, 92),
-    text: PANEL_DIM,
-};
-
-/// Power/Reset rocker-switch colours, styled after the reference photo of
-/// the real console's controls — a mid violet key riding in a dark
-/// rectangular pocket whose grey rim is visibly lighter than the panel
-/// around it.
-const SWITCH_PURPLE: (u8, u8, u8) = (107, 70, 168);
-const SWITCH_TRACK_BG: (u8, u8, u8) = (24, 22, 26);
-const SWITCH_TRACK_BORDER: (u8, u8, u8) = (76, 74, 82);
-/// The track's inner shadow along its top edge — light comes from above, so
-/// the recess the thumb rides in is darkest right under its lip.
-const SWITCH_TRACK_SHADOW: (u8, u8, u8) = (12, 11, 14);
-
-/// The thumb's debossed oval (plan revision: "um leve oval em baixo relevo
-/// no meio... nao deve ter brilho") — flat violet shades darker than the
-/// key's body: the recess floor, its shadowed top wall and the bottom wall
-/// that catches a little of the same top-down light. No gradient anywhere —
-/// the key itself stays the flat `SWITCH_PURPLE`. The `_DIM` set does the
-/// same in inert grey for a control that wouldn't do anything right now.
-const SWITCH_THUMB_FLOOR: (u8, u8, u8) = (81, 52, 128);
-const SWITCH_THUMB_WALL_DARK: (u8, u8, u8) = (60, 37, 99);
-const SWITCH_THUMB_WALL_LIT: (u8, u8, u8) = (95, 62, 148);
-const SWITCH_THUMB_FLOOR_DIM: (u8, u8, u8) = (44, 41, 38);
-const SWITCH_THUMB_WALL_DARK_DIM: (u8, u8, u8) = (33, 31, 29);
-const SWITCH_THUMB_WALL_LIT_DIM: (u8, u8, u8) = (52, 49, 45);
-
-/// Power LED (plan revision: "luz vermelha led indicando o power... igual o
-/// console original") — a real SNES has one lit red next to its switches
-/// whenever the console is on. `LED_ON_HI` is a small glossy highlight dot
-/// drawn on top when lit.
-const LED_ON: (u8, u8, u8) = (214, 44, 40);
-const LED_ON_HI: (u8, u8, u8) = (255, 150, 140);
-/// O LED verde do queixo da TV (a foto do painel real: pontinho verde
-/// ao lado do POWER).
-const LED_TV_ON: (u8, u8, u8) = (64, 220, 96);
-const LED_TV_ON_HI: (u8, u8, u8) = (170, 255, 190);
-const LED_OFF: (u8, u8, u8) = (56, 26, 26);
-
-/// O prateado das TVs antigas (plan revision: "botoes de volume e power
-/// da tv ... tom prateado como tv antiga") — alumínio pintado, cinza
-/// claro e frio, a família oposta do cinza quente do cartucho
-/// (`EJECT_LIT.body`). O estado liga/desliga mora no quão acesa a chapa
-/// está (`PRATA` / `PRATA_DIM`), com a gravação escura como tinta dos
-/// rótulos (`PRATA_INK`) — como os dials antigos marcavam POWER/VOL.
-const PRATA: (u8, u8, u8) = (184, 187, 195);
-/// O brilho fosco do topo da chapa (metal, não plástico).
-const PRATA_HI: (u8, u8, u8) = (234, 236, 242);
-/// Desligada: a chapa passa a aço no escuro, um passo acima do `CABINET`.
-const PRATA_DIM: (u8, u8, u8) = (104, 106, 116);
-/// A tinta gravada dos rótulos/indicadores sobre a chapa acesa.
-const PRATA_INK: (u8, u8, u8) = (34, 36, 44);
-/// A gravação apagada sobre a chapa desligada.
-const PRATA_INK_DIM: (u8, u8, u8) = (168, 170, 178);
 
 /// A linguagem fósforo dos botões que vivem dentro da TV (plan revision) —
 /// o violeta da chave Power/Reset (`SWITCH_PURPLE`) clareado para ler contra
@@ -245,11 +126,7 @@ const FOSFORO: (u8, u8, u8) = (186, 138, 244);
 /// Colours are the light-grey console plastic this panel already used, plus
 /// a darker grounding edge and one groove line for the dust-shield strip
 /// (see `draw_panel_slot`).
-const SLOT_SHELL: (u8, u8, u8) = (188, 182, 170);
-const SLOT_SHELL_EDGE: (u8, u8, u8) = (146, 140, 128);
-const SLOT_BEZEL: (u8, u8, u8) = (134, 128, 117);
 const SLOT_MOUTH: (u8, u8, u8) = (16, 16, 18);
-const SLOT_RIDGE: (u8, u8, u8) = (120, 114, 104);
 
 /// The cartridge body's width as a fraction of the panel block's width —
 /// the loading base spans it all and the cart sits a shade inside it, per
@@ -346,7 +223,7 @@ pub struct Cabinet {
     /// O sinal do canal 4 (rolagem, rasgos, quedas) entre quadros.
     rf: rf::RfDetune,
     /// 128 glyphs laid out horizontally, white on transparent (2D path).
-    font: Tex,
+    font: Fonts,
     images: ImageMap,
     /// The current inner-screen rect (the tube opening).
     screen: Rect,
@@ -363,6 +240,9 @@ pub struct Cabinet {
     /// A save/load-state or print slot picker (plan revision), set on
     /// opening one and read every frame while `present_modal` is on screen.
     modal: Option<ModalInfo>,
+    /// O nível da última neve sem diálogo — a que fica atrás dele.
+    last_static_level: f32,
+    /// O que o app pediu: `true` em tela cheia (inclusive a de abertura).
     fullscreen: bool,
     /// Clickable panel buttons drawn last frame, in output/canvas coordinates
     /// — `hit_panel_button` scans this. Repopulated by `present_frame`/
@@ -530,14 +410,12 @@ pub struct Cabinet {
     /// set on every screen's own entry, not just left over from whatever ran
     /// before — same pattern `clear_panel`/`set_powered` already follow.
 
-    /// Where the close button drew last frame, in output/canvas coordinates
-    /// — `hit_close_button` scans this, same pattern as `panel_buttons`.
-    /// Drawn on every screen now (plan revision: "mostrar o fechar e
-    /// minimizar em todas as telas"), next to its minimize sibling.
-    close_button: Rect,
-    /// The top-left minimize button's rect drawn last frame —
-    /// `hit_minimize_button` scans this.
-    minimize_button: Rect,
+    /// Onde fechar/minimizar/maximizar saíram no último quadro, em
+    /// coordenadas do canvas (`hit_close_button`/`click_window_buttons`).
+    window_buttons: WindowButtons,
+    /// A proporção do último quadro do jogo — a pausa redesenha a mesma
+    /// cena (o jogo parado, escurecido, com o caderno por cima no tubo).
+    last_aspect: f32,
     /// O renderer. TEM que ser o último campo: os campos caem na ordem de
     /// declaração, e toda [`Tex`] acima precisa ser destruída com ele vivo.
     canvas: WindowCanvas,
@@ -734,6 +612,13 @@ pub enum PanelButton {
     /// Pause book: clear the left page's shown text-note slot (plan
     /// revision) — dimmed/unclickable while it's pinned.
     PauseTextDelete,
+    /// O painel de jogo: trocar o print fixado mostrado (só aparece com
+    /// mais de um fixado).
+    PanelPhotoPrev,
+    PanelPhotoNext,
+    /// O painel de jogo: trocar a nota de texto fixada mostrada.
+    PanelTextPrev,
+    PanelTextNext,
 }
 
 /// A clickable spot on the shelf's own flat info panel (plan revision: the
@@ -867,6 +752,14 @@ struct PauseNote {
     draft_heading: String,
 }
 
+/// O que abre por cima do jogo parado, dentro do vidro.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Overlay {
+    None,
+    Pause,
+    Modal,
+}
+
 /// One clickable row in a `ModalInfo`'s slot grid — `enabled` false dims it
 /// the same way `draw_button` dims anything that wouldn't do anything right
 /// now (e.g. "Carregar" on an empty slot, or a pinned print slot).
@@ -926,6 +819,9 @@ struct PanelInfo {
     /// position is just `powered` itself (a real toggle, stays where left).
     reset_pressed: bool,
     cheats: Vec<(String, bool)>,
+    /// No lugar de "nenhum cheat ligado": como ligar um (com o Cheat Genius
+    /// na tela).
+    cheat_hint: Option<String>,
     /// Notebook block (item 5, plan §3.4): a pinned print shown big, as a
     /// framed photo with its caption under it (`note_caption`, empty for
     /// none). Absent entirely with nothing pinned — no "no notes" filler.
@@ -936,10 +832,10 @@ struct PanelInfo {
     /// "mostrar apenas uma nota e/ou uma imagem"). The panel wraps it and
     /// cuts it with "..." only where the column actually runs out.
     text_note: Option<String>,
-    /// As linhas já quebradas da nota de texto (`NoteCache`), para o painel
-    /// não realocar as Strings todo quadro. `RefCell` porque o desenho do
-    /// painel só recebe `&PanelInfo`.
-    note_cache: std::cell::RefCell<NoteCache>,
+    /// Posição (1-based) e total dos prints fixados — setas com total > 1.
+    note_thumb_pos: (usize, usize),
+    /// Idem para as notas de texto fixadas.
+    text_note_pos: (usize, usize),
     /// Insert/eject progress for the panel's cartridge slot (plan revision)
     /// — `None` is the resting seated state every normal frame draws;
     /// `Some((t, ejecting))` while `runner`'s animation drives it, drawn by
@@ -1132,12 +1028,175 @@ struct ImgTex {
     /// Entra no orçamento do LRU (capas, páginas de manual, prints): pode
     /// ser descartada e pedida de novo. As fixas (marca, móvel, ícones) não.
     lru: bool,
+    /// As reduções pela metade (½, ¼, ⅛...), até ~64 px: desenhar uma arte
+    /// grande em poucos pixels com filtro linear só mistura 2×2 texels e
+    /// serrilha (o label do cartucho, a logo do console). Cada nível é a
+    /// média 2×2 do anterior, e o desenho usa o nível mais perto do
+    /// tamanho na tela — o que o navegador faz ao reduzir uma imagem.
+    mips: Vec<(Tex, u32, u32)>,
 }
 
 impl ImgTex {
     fn bytes(&self) -> u64 {
-        self.w as u64 * self.h as u64 * 4
+        let base = self.w as u64 * self.h as u64 * 4;
+        base + self
+            .mips
+            .iter()
+            .map(|(_, w, h)| *w as u64 * *h as u64 * 4)
+            .sum::<u64>()
     }
+
+    /// A textura para desenhar `src_w`×`src_h` texels (da original) em
+    /// `dst_w`×`dst_h` pixels: a menor redução que ainda não fica menor que
+    /// o destino. Devolve a textura e a escala do nível (1, ½, ¼...).
+    fn level(&self, src_w: f32, src_h: f32, dst_w: f32, dst_h: f32) -> (&Texture, f32) {
+        let ratio = (src_w / dst_w.max(1.0)).min(src_h / dst_h.max(1.0));
+        let mut pick: (&Texture, f32) = (&self.tex, 1.0);
+        for (tex, w, _) in &self.mips {
+            let k = *w as f32 / self.w as f32;
+            if ratio * k >= 1.0 {
+                pick = (tex, k);
+            } else {
+                break;
+            }
+        }
+        pick
+    }
+
+    /// `canvas.copy` pelo nível certo de redução. `src` em texels da
+    /// original (`None` = a imagem inteira).
+    fn copy_to(&self, canvas: &mut WindowCanvas, src: Option<Rect>, dst: Rect) {
+        let src = src.unwrap_or_else(|| Rect::new(0, 0, self.w, self.h));
+        let dpi = canvas.scale().0.max(1.0);
+        let (tex, k) = self.level(
+            src.width() as f32,
+            src.height() as f32,
+            dst.width() as f32 * dpi,
+            dst.height() as f32 * dpi,
+        );
+        let s = sdl3::render::FRect::new(
+            src.x() as f32 * k,
+            src.y() as f32 * k,
+            src.width() as f32 * k,
+            src.height() as f32 * k,
+        );
+        let _ = canvas.copy(tex, s, sdl3::render::FRect::from(dst));
+    }
+
+    /// Como [`ImgTex::copy_to`] da imagem inteira, com opacidade 0..1.
+    fn copy_faded(&self, canvas: &mut WindowCanvas, dst: Rect, alpha: f32) {
+        if alpha >= 1.0 {
+            return self.copy_to(canvas, None, dst);
+        }
+        let dpi = canvas.scale().0.max(1.0);
+        let (tex, _) = self.level(
+            self.w as f32,
+            self.h as f32,
+            dst.width() as f32 * dpi,
+            dst.height() as f32 * dpi,
+        );
+        let (x0, y0) = (dst.x() as f32, dst.y() as f32);
+        let (x1, y1) = (dst.right() as f32, dst.bottom() as f32);
+        let v = |x: f32, y: f32, u: f32, w: f32| Vertex {
+            position: sdl3::render::FPoint::new(x, y),
+            color: FColor::RGBA(1.0, 1.0, 1.0, alpha.max(0.0)),
+            tex_coord: sdl3::render::FPoint::new(u, w),
+        };
+        let quad = [
+            v(x0, y0, 0.0, 0.0),
+            v(x1, y0, 1.0, 0.0),
+            v(x1, y1, 1.0, 1.0),
+            v(x0, y1, 0.0, 1.0),
+        ];
+        let _ = canvas.render_geometry(&quad, Some(tex), &[0, 1, 2, 0, 2, 3][..]);
+    }
+
+    /// Como [`ImgTex::copy_to`], girado `angle` graus em volta do centro.
+    fn copy_ex_to(
+        &self,
+        canvas: &mut WindowCanvas,
+        src: Rect,
+        dst: sdl3::render::FRect,
+        angle: f64,
+    ) {
+        let dpi = canvas.scale().0.max(1.0);
+        let (tex, k) = self.level(
+            src.width() as f32,
+            src.height() as f32,
+            dst.w * dpi,
+            dst.h * dpi,
+        );
+        let s = sdl3::render::FRect::new(
+            src.x() as f32 * k,
+            src.y() as f32 * k,
+            src.width() as f32 * k,
+            src.height() as f32 * k,
+        );
+        let _ = canvas.copy_ex(tex, s, dst, angle, None, false, false);
+    }
+}
+
+/// Quantos pixels da tela por ponto da janela: 2 numa tela Retina (com a
+/// janela em alta densidade), 1 nas outras.
+fn pixel_scale(canvas: &WindowCanvas) -> f32 {
+    let (ww, _) = canvas.window().size();
+    let (pw, _) = canvas.output_size().unwrap_or((ww, 0));
+    (pw as f32 / ww.max(1) as f32).max(1.0)
+}
+
+/// O tamanho do canvas em coordenadas lógicas (pontos da janela): o que o
+/// layout do cabinet usa, seja qual for a densidade da tela.
+fn logical_output(canvas: &WindowCanvas) -> Option<(u32, u32)> {
+    let (pw, ph) = canvas.output_size().ok()?;
+    let k = pixel_scale(canvas);
+    Some((
+        (pw as f32 / k).round() as u32,
+        (ph as f32 / k).round() as u32,
+    ))
+}
+
+/// As reduções pela metade de `base` (ver [`ImgTex::mips`]), feitas na
+/// GPU: cada nível é o anterior copiado com filtro linear para metade do
+/// tamanho, o que dá exatamente a média de 2×2 texels.
+fn build_mips(canvas: &mut WindowCanvas, base: &mut Tex, w: u32, h: u32) -> Vec<(Tex, u32, u32)> {
+    let mut out: Vec<(Tex, u32, u32)> = Vec::new();
+    let (mut cw, mut ch) = (w, h);
+    // a cópia sem mistura: os texels semitransparentes passam como estão
+    base.set_blend_mode(BlendMode::None);
+    while cw.max(ch) > 96 && cw >= 2 && ch >= 2 {
+        let (nw, nh) = (cw / 2, ch / 2);
+        let Ok(mut target) = canvas
+            .create_texture_target(SdlFormat::RGBA32, nw, nh)
+            .map(Tex::new)
+        else {
+            break;
+        };
+        target.set_scale_mode(SdlScaleMode::Linear);
+        let prev: &mut Tex = match out.last_mut() {
+            Some((t, _, _)) => t,
+            None => &mut *base,
+        };
+        prev.set_blend_mode(BlendMode::None);
+        let prev: &Tex = prev;
+        let ok = canvas
+            .with_texture_canvas(&mut target, |c| {
+                c.set_draw_color(Color::RGBA(0, 0, 0, 0));
+                c.clear();
+                let _ = c.copy(prev, None, None);
+            })
+            .is_ok();
+        if !ok {
+            break;
+        }
+        if let Some((t, _, _)) = out.last_mut() {
+            t.set_blend_mode(BlendMode::Blend);
+        }
+        target.set_blend_mode(BlendMode::Blend);
+        out.push((target, nw, nh));
+        (cw, ch) = (nw, nh);
+    }
+    base.set_blend_mode(BlendMode::Blend);
+    out
 }
 
 /// Orçamento de memória de textura para as imagens descartáveis (LRU).
@@ -1379,7 +1438,11 @@ impl Cabinet {
         // fullscreen desde a criação, a janela só aparece quando já está no
         // formato final.
         let mut builder = video.window(title, width, height);
-        builder.position_centered().resizable();
+        // Alta densidade: numa tela Retina o canvas tem o dobro de pixels
+        // da janela, e o cabinet desenha em escala 2 sobre coordenadas
+        // lógicas (ver `Cabinet::out_size`) — texto e formas saem na
+        // resolução da tela, não ampliados.
+        builder.position_centered().resizable().high_pixel_density();
         if fullscreen {
             builder.fullscreen().hidden();
         }
@@ -1402,8 +1465,10 @@ impl Cabinet {
             canvas.window_mut().show();
         }
 
-        let font = build_font_atlas(&mut canvas)?;
-        let (w, h) = canvas.output_size().unwrap_or((width, height));
+        let font = Fonts::new(build_font_atlas(&mut canvas)?);
+        let (w, h) = logical_output(&canvas).unwrap_or((width, height));
+        let k = pixel_scale(&canvas);
+        let _ = canvas.set_scale(k, k);
         let canvas_rect = cabinet_canvas_rect(w, h);
         Ok(Self {
             canvas,
@@ -1424,7 +1489,8 @@ impl Cabinet {
             session: Duration::ZERO,
             pause: None,
             modal: None,
-            fullscreen: false,
+            last_static_level: 0.2,
+            fullscreen,
             panel_buttons: Vec::new(),
             pause_buttons: Vec::new(),
             modal_buttons: Vec::new(),
@@ -1465,8 +1531,8 @@ impl Cabinet {
             update_arrows: (None, None),
             blow_buttons: Vec::new(),
             osd_queue: VecDeque::new(),
-            close_button: Rect::new(0, 0, 0, 0),
-            minimize_button: Rect::new(0, 0, 0, 0),
+            window_buttons: WindowButtons::none(),
+            last_aspect: 0.0,
         })
     }
 
@@ -1559,6 +1625,12 @@ impl Cabinet {
         self.core_status = status.map(|s| s.to_string());
     }
 
+    /// Se o app está em tela cheia (o que foi pedido, não o que o
+    /// compositor fez).
+    pub fn is_fullscreen(&self) -> bool {
+        self.fullscreen
+    }
+
     pub fn toggle_fullscreen(&mut self) {
         self.fullscreen = !self.fullscreen;
         let _ = self.canvas.window_mut().set_fullscreen(self.fullscreen);
@@ -1581,11 +1653,22 @@ impl Cabinet {
     /// `hit_panel_button`/`hit_screen_point`.
     pub fn window_to_output(&self, x: i32, y: i32) -> (i32, i32) {
         let (ww, wh) = self.canvas.window().size();
-        let (ow, oh) = self.canvas.output_size().unwrap_or((ww, wh));
+        let (ow, oh) = logical_output(&self.canvas).unwrap_or((ww, wh));
         let sx = ow as f32 / ww.max(1) as f32;
         let sy = oh as f32 / wh.max(1) as f32;
         let (ox, oy) = ((x as f32 * sx) as i32, (y as f32 * sy) as i32);
         (ox - self.canvas_rect.x(), oy - self.canvas_rect.y())
+    }
+
+    /// O tamanho lógico do canvas (ver [`logical_output`]), acertando antes
+    /// a escala do renderer com a densidade atual da tela — a janela pode
+    /// ter mudado de monitor.
+    fn out_size_or(&mut self, fallback: (u32, u32)) -> (u32, u32) {
+        let k = pixel_scale(&self.canvas);
+        if self.canvas.scale().0 != k {
+            let _ = self.canvas.set_scale(k, k);
+        }
+        logical_output(&self.canvas).unwrap_or(fallback)
     }
 
     /// Like [`Cabinet::window_to_output`], but in the 2D screen buffer's own
@@ -1629,26 +1712,26 @@ impl Cabinet {
         }
     }
 
-    /// Whether an output-space point lands on the close button drawn last
-    /// frame — always `false` while `set_close_button(false)` is in effect,
-    /// even if a stale rect from an earlier screen is still sitting in
-    /// `close_button`. Coordinates from a click go through
-    /// `window_to_output` first.
+    /// Se o ponto (já convertido por `window_to_output`) cai no botão de
+    /// fechar desenhado no último quadro. Fechar é decisão de cada tela.
     pub fn hit_close_button(&self, out_x: i32, out_y: i32) -> bool {
-        self.close_button.contains_point((out_x, out_y))
+        self.window_buttons.close.contains_point((out_x, out_y))
     }
 
-    /// Whether a click (already mapped by `window_to_output`) landed on the
-    /// top-left minimize button. Screens call `minimize()` when this hits.
-    pub fn hit_minimize_button(&self, out_x: i32, out_y: i32) -> bool {
-        self.minimize_button.contains_point((out_x, out_y))
-    }
-
-    /// Iconify the window (plan revision: "botão de minimizar ao lado de
-    /// fechar") — the app keeps running; restoring is the user's click on
-    /// the Dock/taskbar, like any OS window.
-    pub fn minimize(&mut self) {
-        let _ = self.canvas.window_mut().minimize();
+    /// Um clique nos botões de minimizar e maximizar, que agem na hora e
+    /// iguais em toda tela; `true` se caiu num deles. Quem guarda a escolha
+    /// de tela cheia é o app, por [`Cabinet::is_fullscreen`].
+    pub fn click_window_buttons(&mut self, out_x: i32, out_y: i32) -> bool {
+        let p = (out_x, out_y);
+        if self.window_buttons.minimize.contains_point(p) {
+            let _ = self.canvas.window_mut().minimize();
+            true
+        } else if self.window_buttons.maximize.contains_point(p) {
+            self.toggle_fullscreen();
+            true
+        } else {
+            false
+        }
     }
 
     /// Which panel button, if any, sits under an output-space point — the
@@ -1775,10 +1858,12 @@ impl Cabinet {
             powered: false,
             reset_pressed: false,
             cheats: Vec::new(),
+            cheat_hint: None,
             has_note_thumb: false,
             note_caption: String::new(),
             text_note: None,
-            note_cache: Default::default(),
+            note_thumb_pos: (0, 0),
+            text_note_pos: (0, 0),
             // Seated in the slot until `runner`'s insert animation says
             // otherwise (it runs right after this).
             cartridge_motion: None,
@@ -1855,11 +1940,17 @@ impl Cabinet {
     /// either, both, or neither can be present at once. Call once at game
     /// start and again after every capture, write, rename, or pin toggle
     /// (either kind). A no-op before `set_panel`.
+    ///
+    /// `thumb_pos`/`text_pos` são (posição 1-based, total) entre os
+    /// fixados de cada tipo: com total > 1 o painel mostra o contador e as
+    /// setas ([`PanelButton::PanelPhotoPrev`] e companhia).
     pub fn set_notes(
         &mut self,
         thumb: Option<(u32, u32, &[u8])>,
         caption: &str,
         text: Option<&str>,
+        thumb_pos: (usize, usize),
+        text_pos: (usize, usize),
     ) {
         let has_thumb = if let Some((w, h, rgba)) = thumb {
             self.set_image(PANEL_NOTE_IMG, w, h, rgba);
@@ -1875,6 +1966,8 @@ impl Cabinet {
                 String::new()
             };
             panel.text_note = text.map(str::to_string);
+            panel.note_thumb_pos = thumb_pos;
+            panel.text_note_pos = text_pos;
         }
     }
 
@@ -1886,6 +1979,15 @@ impl Cabinet {
     pub fn set_cheats(&mut self, cheats: &[(String, bool)]) {
         if let Some(panel) = &mut self.panel {
             panel.cheats = cheats.to_vec();
+        }
+    }
+
+    /// O que a linha dos cheats diz enquanto nenhum está ligado: `Some` com
+    /// o Cheat Genius na tela (que botão liga, que botão joga), `None` volta
+    /// ao "nenhum cheat ligado".
+    pub fn set_cheat_hint(&mut self, hint: Option<String>) {
+        if let Some(panel) = &mut self.panel {
+            panel.cheat_hint = hint;
         }
     }
 
@@ -2012,7 +2114,7 @@ impl Cabinet {
     pub fn move_modal_cursor(&mut self, dx: i32, dy: i32, page: i32) {
         if let Some(m) = &mut self.modal {
             let n = m.rows.len();
-            let cols = if n > 8 { 2 } else { 1 };
+            let cols = modal::modal_cols(n);
             m.cursor_on = true;
             m.cursor = crate::padnav::move_cursor(m.cursor, n, cols, dx, dy);
             if page != 0 {
@@ -2184,57 +2286,33 @@ impl Cabinet {
         true
     }
 
-    /// Draw the modal dialog to the window, replacing the whole window like
-    /// the pause book does (plan revision).
+    /// O diálogo (slots de estado e de print, Menu do jogo) dentro do vidro:
+    /// sobre o jogo parado, ou sobre a neve com o console desligado.
     pub fn present_modal(&mut self) {
         if self.skip_hidden() {
             return;
         }
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
-        let rect = cabinet_canvas_rect(real_w, real_h);
-        self.canvas_rect = rect;
-        self.canvas
-            .set_draw_color(Color::RGB(RECESS.0, RECESS.1, RECESS.2));
-        self.canvas.clear();
-        self.canvas.set_viewport(Some(rect));
-        self.modal_buttons = draw_modal(
-            &mut self.canvas,
-            &mut self.font,
-            self.modal.as_ref(),
-            rect.width(),
-            rect.height(),
-        );
-        self.canvas.set_viewport(None);
-        // O diálogo é parado (sem neve nem OSD com prazo).
-        self.present_and_time(true);
+        if self.modal_over_game() {
+            self.present_live(self.last_aspect, Overlay::Modal);
+        } else {
+            self.present_static_with(self.last_static_level, None, true);
+        }
+    }
+
+    /// Há um quadro de jogo para ficar atrás do diálogo? Desligado, o que
+    /// sobrou na textura é da sessão anterior e não vale.
+    fn modal_over_game(&self) -> bool {
+        self.src.is_some() && self.panel.as_ref().is_some_and(|p| p.powered)
     }
 
     /// Like [`Cabinet::present_modal`] but composited into an offscreen
     /// target and saved as a BMP (headless preview).
     pub fn capture_modal_bmp(&mut self, path: &std::path::Path) -> Result<(), PlatformError> {
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
-        let rect = cabinet_canvas_rect(real_w, real_h);
-        let mut target = self
-            .canvas
-            .create_texture_target(SdlFormat::RGBA32, real_w, real_h)
-            .map(Tex::new)
-            .map_err(|e| PlatformError::Sdl(e.to_string()))?;
-        let modal = self.modal.as_ref();
-        let font = &mut self.font;
-        let mut saved: Result<(), PlatformError> = Ok(());
-        let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
-            c.set_draw_color(Color::RGB(RECESS.0, RECESS.1, RECESS.2));
-            c.clear();
-            c.set_viewport(Some(rect));
-            let _ = draw_modal(c, font, modal, rect.width(), rect.height());
-            c.set_viewport(None);
-            saved = c
-                .read_pixels(None::<Rect>)
-                .and_then(|s| s.save_bmp(path))
-                .map_err(|e| PlatformError::Sdl(e.to_string()));
-        });
-        outcome.map_err(|e| PlatformError::Sdl(e.to_string()))?;
-        saved
+        if self.modal_over_game() {
+            self.capture_live(self.last_aspect, path, Overlay::Modal)
+        } else {
+            self.capture_static_bmp_with(self.last_static_level, None, true, path)
+        }
     }
 
     /// Draw the pause book to the window: two pages, not warped by the tube,
@@ -2247,30 +2325,38 @@ impl Cabinet {
         if self.skip_hidden() {
             return;
         }
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        if self.src.is_some() {
+            self.present_live(self.last_aspect, Overlay::Pause);
+            return;
+        }
+        // Sem quadro nenhum ainda (não acontece no jogo): o caderno no
+        // meio da janela, sobre o fundo do gabinete.
+        let (real_w, real_h) = self.out_size_or((1280, 720));
         let rect = cabinet_canvas_rect(real_w, real_h);
         self.canvas_rect = rect;
         self.canvas
-            .set_draw_color(Color::RGB(RECESS.0, RECESS.1, RECESS.2));
+            .set_draw_color(Color::RGB(CABINET.0, CABINET.1, CABINET.2));
         self.canvas.clear();
         self.canvas.set_viewport(Some(rect));
+        let area = Rect::new(0, 0, rect.width(), rect.height());
         self.pause_buttons = draw_pause_book(
             &mut self.canvas,
             &mut self.font,
             &self.images,
             self.pause.as_ref(),
-            rect.width(),
-            rect.height(),
+            area,
         );
         self.canvas.set_viewport(None);
-        // O livro da pausa é parado.
         self.present_and_time(true);
     }
 
     /// Like [`Cabinet::present_pause`] but composited into an offscreen
     /// target and saved as a BMP (headless preview).
     pub fn capture_pause_bmp(&mut self, path: &std::path::Path) -> Result<(), PlatformError> {
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        if self.src.is_some() {
+            return self.capture_live(self.last_aspect, path, Overlay::Pause);
+        }
+        let (real_w, real_h) = self.out_size_or((1280, 720));
         let rect = cabinet_canvas_rect(real_w, real_h);
         let mut target = self
             .canvas
@@ -2282,10 +2368,11 @@ impl Cabinet {
         let images = &self.images;
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
-            c.set_draw_color(Color::RGB(RECESS.0, RECESS.1, RECESS.2));
+            c.set_draw_color(Color::RGB(CABINET.0, CABINET.1, CABINET.2));
             c.clear();
             c.set_viewport(Some(rect));
-            let _ = draw_pause_book(c, font, images, pause, rect.width(), rect.height());
+            let area = Rect::new(0, 0, rect.width(), rect.height());
+            let _ = draw_pause_book(c, font, images, pause, area);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
@@ -2307,7 +2394,7 @@ impl Cabinet {
 
     /// Size of the recessed screen area — what the selector lays itself out in.
     pub fn screen_size(&self) -> (u32, u32) {
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (real_w, real_h) = logical_output(&self.canvas).unwrap_or((1280, 720));
         let rect = cabinet_canvas_rect(real_w, real_h);
         let s = screen_area(rect.width(), rect.height());
         (s.width(), s.height())
@@ -2319,11 +2406,11 @@ impl Cabinet {
     /// (`panel_rect` carved out of `cabinet_canvas_rect` first) instead of
     /// the panel living inside the warped buffer.
     pub fn shelf_screen_size(&self) -> (u32, u32) {
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (real_w, real_h) = logical_output(&self.canvas).unwrap_or((1280, 720));
         let rect = cabinet_canvas_rect(real_w, real_h);
         let (out_w, out_h) = (rect.width(), rect.height());
         let cab_w = out_w.saturating_sub(panel_rect(out_w, out_h).width());
-        let s = screen_area(cab_w, out_h);
+        let s = tube_area(cab_w, out_h);
         (s.width(), s.height())
     }
 
@@ -2340,17 +2427,21 @@ impl Cabinet {
             return;
         }
         self.tvx.sample_frame(frame);
+        self.last_aspect = aspect_ratio;
+        self.present_live(aspect_ratio, Overlay::None);
+    }
 
-        let (real_w, real_h) = self
-            .canvas
-            .output_size()
-            .unwrap_or((frame.width, frame.height));
+    /// A cena do jogo com o que já está na textura do tubo: o quadro vivo
+    /// (sem `overlay`) ou o mesmo quadro parado, escurecido, com o caderno
+    /// ou o diálogo por cima dele, dentro do vidro (boards "Pause"/"Pick").
+    fn present_live(&mut self, aspect_ratio: f32, overlay: Overlay) {
+        let (real_w, real_h) = self.out_size_or((1280, 800));
         let canvas_rect = cabinet_canvas_rect(real_w, real_h);
         self.canvas_rect = canvas_rect;
         let (out_w, out_h) = (canvas_rect.width(), canvas_rect.height());
         let panel = panel_rect(out_w, out_h);
         let cab_w = out_w.saturating_sub(panel.width());
-        let screen = screen_area(cab_w, out_h);
+        let screen = tube_area(cab_w, out_h);
         self.screen = screen;
         let dst = fit_aspect_in(screen, resolve_aspect(aspect_ratio));
         self.ensure_mesh(dst);
@@ -2381,6 +2472,9 @@ impl Cabinet {
             looks.draw(&mut self.canvas, &mesh, &mut src);
         }
         self.looks = looks;
+        if overlay != Overlay::None {
+            pause_dim(&mut self.canvas, screen);
+        }
         // A máscara da fase por cima do que ficou no vidro (mesma do
         // estático: faixas mortas, borda âmbar, ponto do afterglow, vidro
         // morto inteiro).
@@ -2439,8 +2533,7 @@ impl Cabinet {
         self.tv_power_buttons = Some(chin);
         // Fechar/minimizar on every screen, gameplay included (plan
         // revision: "mostrar o fechar e minimizar em todas as telas").
-        self.close_button = draw_close_button(&mut self.canvas, &mut self.font);
-        self.minimize_button = draw_minimize_button(&mut self.canvas, &mut self.font);
+        self.window_buttons = draw_window_buttons(&mut self.canvas, self.fullscreen);
         let panel_tv_on = self.tv_on();
         self.panel_buttons = draw_panel(
             &mut self.canvas,
@@ -2453,6 +2546,7 @@ impl Cabinet {
             self.dev_mode,
             self.core_status.as_deref(),
             panel_tv_on,
+            &self.nameplate,
         );
         // Painel de desempenho do modo dev: NA MOLDURA, na faixa acima da
         // tela, centralizado sobre a TV — por último, ainda dentro do
@@ -2462,9 +2556,25 @@ impl Cabinet {
             let band = (canvas_rect.top(), self.screen.top() - canvas_rect.top());
             draw_perf_overlay(&mut self.canvas, &mut self.font, self.screen, band, &line);
         }
+        match overlay {
+            Overlay::None => {}
+            Overlay::Pause => {
+                self.pause_buttons = draw_pause_book(
+                    &mut self.canvas,
+                    &mut self.font,
+                    &self.images,
+                    self.pause.as_ref(),
+                    dst,
+                );
+            }
+            Overlay::Modal => {
+                self.modal_buttons =
+                    draw_modal(&mut self.canvas, &mut self.font, self.modal.as_ref(), dst);
+            }
+        }
         self.canvas.set_viewport(None);
-        // Gameplay: a imagem muda todo quadro.
-        self.present_and_time(false);
+        // Gameplay: a imagem muda todo quadro; a pausa é parada.
+        self.present_and_time(overlay != Overlay::None);
     }
 
     /// Render one frame into an offscreen target and save it as a BMP. Works
@@ -2479,17 +2589,25 @@ impl Cabinet {
         if !self.upload(frame) {
             return Err(PlatformError::Sdl("upload do quadro falhou".into()));
         }
+        self.last_aspect = aspect_ratio;
+        self.capture_live(aspect_ratio, path, Overlay::None)
+    }
 
-        let (real_w, real_h) = self
-            .canvas
-            .output_size()
-            .unwrap_or((frame.width, frame.height));
+    /// A captura de [`Cabinet::present_live`]: o quadro que já está no
+    /// tubo, com ou sem a pausa por cima.
+    fn capture_live(
+        &mut self,
+        aspect_ratio: f32,
+        path: &std::path::Path,
+        overlay: Overlay,
+    ) -> Result<(), PlatformError> {
+        let (real_w, real_h) = self.out_size_or((1280, 800));
         let canvas_rect = cabinet_canvas_rect(real_w, real_h);
         self.canvas_rect = canvas_rect;
         let (out_w, out_h) = (canvas_rect.width(), canvas_rect.height());
         let panel = panel_rect(out_w, out_h);
         let cab_w = out_w.saturating_sub(panel.width());
-        let screen = screen_area(cab_w, out_h);
+        let screen = tube_area(cab_w, out_h);
         self.screen = screen;
         let dst = fit_aspect_in(screen, resolve_aspect(aspect_ratio));
         self.ensure_mesh(dst);
@@ -2528,6 +2646,8 @@ impl Cabinet {
         // janela real mostraria neste instante do começo do sinal.
         let ch3_show = tv_on && self.ch3_until.is_some_and(|until| Instant::now() < until);
         let ch_label = self.ch_osd_label();
+        let pause_note = self.pause.as_ref();
+        let modal = self.modal.as_ref();
         let font = &mut self.font;
         let images = &self.images;
         let nameplate = self.nameplate.as_str();
@@ -2544,6 +2664,9 @@ impl Cabinet {
             if !matches!(phase, TvPhase::Dead) {
                 let _ = c.render_geometry(&mesh.verts, Some(&src.tex), &mesh.indices[..]);
                 looks.draw(c, &mesh, &mut src);
+            }
+            if overlay != Overlay::None {
+                pause_dim(c, screen);
             }
             draw_tv_glass_phase(c, screen, &phase);
             tv::draw_glass(c, font, &mesh, screen, &glass);
@@ -2577,10 +2700,20 @@ impl Cabinet {
                 dev_mode,
                 core_status,
                 tv_on,
+                nameplate,
             );
             if let Some(line) = &perf {
                 let band = (canvas_rect.top(), screen.top() - canvas_rect.top());
                 draw_perf_overlay(c, font, screen, band, line);
+            }
+            match overlay {
+                Overlay::None => {}
+                Overlay::Pause => {
+                    let _ = draw_pause_book(c, font, images, pause_note, dst);
+                }
+                Overlay::Modal => {
+                    let _ = draw_modal(c, font, modal, dst);
+                }
             }
             c.set_viewport(None);
             saved = c
@@ -2788,6 +2921,7 @@ impl Cabinet {
         if tex.update(None, rgba, (w * 4) as usize).is_err() {
             return;
         }
+        let mips = build_mips(&mut self.canvas, &mut tex, w, h);
         self.images.insert(
             id,
             ImgTex {
@@ -2798,6 +2932,7 @@ impl Cabinet {
                 vazado,
                 last_used: Cell::new(Instant::now()),
                 lru,
+                mips,
             },
         );
     }
@@ -2844,7 +2979,7 @@ impl Cabinet {
     ) -> Result<(), PlatformError> {
         self.paint_2d(bg, draw);
 
-        let (ww, wh) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (ww, wh) = self.out_size_or((1280, 720));
         let canvas_rect = self.canvas_rect;
         let screen = self.screen;
         let mesh = build_crt_mesh(screen, 1.0);
@@ -2861,8 +2996,8 @@ impl Cabinet {
         let font = &mut self.font;
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut chin = TvChinControls::offscreen();
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
@@ -2884,16 +3019,14 @@ impl Cabinet {
             // Os controles do queixo no BMP — a captura bate com a janela
             // real, que os desenha em toda a moldura.
             chin = draw_tv_chin_controls(c, font, screen, canvas_rect.height(), chin_look);
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         self.tv_power_buttons = Some(chin);
         self.screen_tex = Some(st);
         self.bezel = Some(bezel);
@@ -2913,7 +3046,7 @@ impl Cabinet {
     ) -> Result<(), PlatformError> {
         self.paint_shelf(bg, draw);
 
-        let (ww, wh) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (ww, wh) = self.out_size_or((1280, 720));
         let canvas_rect = self.canvas_rect;
         let panel = panel_rect(canvas_rect.width(), canvas_rect.height());
         let screen = self.screen;
@@ -2933,8 +3066,8 @@ impl Cabinet {
         let shelf_panel = self.shelf_panel.as_ref();
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut chin = TvChinControls::offscreen();
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
@@ -2951,6 +3084,7 @@ impl Cabinet {
                 nameplate,
                 nameplate_updates,
             );
+            draw_brand_logo(c, images, screen, canvas_rect.height());
             // Os controles do queixo no BMP — a captura bate com a janela
             // real, que os desenha em toda a moldura.
             chin = draw_tv_chin_controls(c, font, screen, canvas_rect.height(), chin_look);
@@ -2960,16 +3094,14 @@ impl Cabinet {
                     draw_focus_ring(c, *r);
                 }
             }
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         self.tv_power_buttons = Some(chin);
         self.screen_tex = Some(st);
         self.bezel = Some(bezel);
@@ -3472,7 +3604,8 @@ impl Cabinet {
     /// afterglow. A neve em si (a textura, o CH 3, o hiss) é intocada —
     /// estas fases são só uma máscara vertical + brilho por cima dela.
     pub fn present_static(&mut self, level: f32) {
-        self.present_static_with(level, None);
+        self.last_static_level = level;
+        self.present_static_with(level, None, false);
     }
 
     /// The blow-on-the-cartridge scene (`BlowScene`) over the signal-off
@@ -3480,7 +3613,7 @@ impl Cabinet {
     /// facing the player. The scene's buttons are hit-tested by
     /// [`Cabinet::hit_blow_button`].
     pub fn present_blow(&mut self, level: f32, scene: &BlowScene) {
-        self.present_static_with(level, Some(scene));
+        self.present_static_with(level, Some(scene), false);
     }
 
     /// Which button of the last `present_blow` frame is under the point.
@@ -3491,7 +3624,7 @@ impl Cabinet {
             .map(|(b, _)| *b)
     }
 
-    fn present_static_with(&mut self, level: f32, blow: Option<&BlowScene>) {
+    fn present_static_with(&mut self, level: f32, blow: Option<&BlowScene>, modal: bool) {
         if self.skip_hidden() {
             return;
         }
@@ -3508,13 +3641,13 @@ impl Cabinet {
         // `toggle_tv_power` também zera, isto é só o cinto de segurança).
         let dead = matches!(phase, TvPhase::Dead);
         let drawn_level = if dead { 0.0 } else { level };
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (real_w, real_h) = self.out_size_or((1280, 720));
         let canvas_rect = cabinet_canvas_rect(real_w, real_h);
         self.canvas_rect = canvas_rect;
         let (ww, wh) = (canvas_rect.width(), canvas_rect.height());
         let panel = panel_rect(ww, wh);
         let cab_w = ww.saturating_sub(panel.width());
-        self.screen = screen_area(cab_w, wh);
+        self.screen = tube_area(cab_w, wh);
         self.ensure_bezel(cab_w, wh, self.screen);
         self.ensure_mesh(self.screen);
         if dead {
@@ -3540,6 +3673,9 @@ impl Cabinet {
         }
         // A máscara da fase (raster abrindo/colapsando/vidro morto), por
         // cima da neve — a mesma passada do gameplay.
+        if modal {
+            pause_dim(&mut self.canvas, self.screen);
+        }
         self.draw_tv_phase_glass(&phase);
         self.tvx.set_lum_target(0.05 + drawn_level * 0.4);
         let screen = self.screen;
@@ -3574,7 +3710,8 @@ impl Cabinet {
         // idle screen, all of it — like a real set parked on channel 3.
         // TV DESLIGADA, porém: vidro morto não mostra canal nem badge —
         // uma TV apagada é só vidro (o queixo embaixo segue vivo).
-        if self.tv_on() {
+        // Com o diálogo aberto o canal sai da frente dele.
+        if self.tv_on() && !modal {
             let label = self.ch_osd_label();
             draw_ch_osd(&mut self.canvas, &mut self.font, self.screen, &label);
         }
@@ -3601,6 +3738,7 @@ impl Cabinet {
             self.dev_mode,
             self.core_status.as_deref(),
             panel_tv_on,
+            &self.nameplate,
         );
         // O cartucho do sopro por cima de tudo: ele sai do painel e vem
         // para a frente do tubo.
@@ -3616,8 +3754,15 @@ impl Cabinet {
                 &mut self.blow_buttons,
             );
         }
-        self.close_button = draw_close_button(&mut self.canvas, &mut self.font);
-        self.minimize_button = draw_minimize_button(&mut self.canvas, &mut self.font);
+        if modal {
+            self.modal_buttons = draw_modal(
+                &mut self.canvas,
+                &mut self.font,
+                self.modal.as_ref(),
+                self.screen,
+            );
+        }
+        self.window_buttons = draw_window_buttons(&mut self.canvas, self.fullscreen);
         self.canvas.set_viewport(None);
         // Só o vidro morto é parado: ligada ou em transição há neve
         // (regerada a ~30 Hz) ou a máscara do tubo andando.
@@ -3633,7 +3778,7 @@ impl Cabinet {
         level: f32,
         path: &std::path::Path,
     ) -> Result<(), PlatformError> {
-        self.capture_static_bmp_with(level, None, path)
+        self.capture_static_bmp_with(level, None, false, path)
     }
 
     /// [`Cabinet::present_blow`]'s headless twin — a frame of the blow
@@ -3644,22 +3789,23 @@ impl Cabinet {
         scene: &BlowScene,
         path: &std::path::Path,
     ) -> Result<(), PlatformError> {
-        self.capture_static_bmp_with(level, Some(scene), path)
+        self.capture_static_bmp_with(level, Some(scene), false, path)
     }
 
     fn capture_static_bmp_with(
         &mut self,
         level: f32,
         blow: Option<&BlowScene>,
+        with_modal: bool,
         path: &std::path::Path,
     ) -> Result<(), PlatformError> {
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (real_w, real_h) = self.out_size_or((1280, 720));
         let canvas_rect = cabinet_canvas_rect(real_w, real_h);
         self.canvas_rect = canvas_rect;
         let (ww, wh) = (canvas_rect.width(), canvas_rect.height());
         let panel = panel_rect(ww, wh);
         let cab_w = ww.saturating_sub(panel.width());
-        self.screen = screen_area(cab_w, wh);
+        self.screen = tube_area(cab_w, wh);
         self.ensure_bezel(cab_w, wh, self.screen);
         self.update_noise_tex(level);
         let screen = self.screen;
@@ -3682,12 +3828,13 @@ impl Cabinet {
         let dev_mode = self.dev_mode;
         let core_status = self.core_status.as_deref();
         let ch_label = self.ch_osd_label();
+        let modal = self.modal.as_ref();
         let font = &mut self.font;
         let images = &self.images;
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut chin = TvChinControls::offscreen();
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
@@ -3695,6 +3842,9 @@ impl Cabinet {
             c.clear();
             c.set_viewport(Some(canvas_rect));
             let _ = c.render_geometry(&mesh.verts, Some(&nt.tex), &mesh.indices[..]);
+            if with_modal {
+                pause_dim(c, screen);
+            }
             tv::draw_glass(c, font, &mesh, screen, &glass);
             let _ = c.render_geometry(&bezel.verts, None, &bezel.indices[..]);
             // TV desligada (mesma regra do present_static): o vidro morto
@@ -3713,7 +3863,7 @@ impl Cabinet {
             chin = draw_tv_chin_controls(c, font, screen, wh, chin_look);
             draw_brand(c, font, screen, wh, nameplate, nameplate_updates);
             draw_brand_logo(c, images, screen, wh);
-            if tv_on {
+            if tv_on && !with_modal {
                 draw_ch_osd(c, font, screen, &ch_label);
             }
             draw_panel(
@@ -3727,20 +3877,22 @@ impl Cabinet {
                 dev_mode,
                 core_status,
                 tv_on,
+                nameplate,
             );
             if let Some(scene) = blow {
                 draw_blow_scene(c, font, images, screen, panel, scene, &mut Vec::new());
             }
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            if with_modal {
+                let _ = draw_modal(c, font, modal, screen);
+            }
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         // Os rects tocam o desenho do frame da captura — na janela real o
         // próximo present_static os refaz; na captura, eles são o que um
         // clique veria neste frame congelado.
@@ -3904,8 +4056,7 @@ impl Cabinet {
             self.shelf_panel.as_ref(),
             panel,
         );
-        self.close_button = draw_close_button(&mut self.canvas, &mut self.font);
-        self.minimize_button = draw_minimize_button(&mut self.canvas, &mut self.font);
+        self.window_buttons = draw_window_buttons(&mut self.canvas, self.fullscreen);
 
         self.canvas.set_viewport(None);
         // Parado só com a estante opaca (sem neve) e nada com prazo.
@@ -3999,29 +4150,36 @@ impl Cabinet {
 
     /// Render `draw` into the screen buffer. Shared by `frame_2d` / `capture_2d`.
     fn paint_2d<F: FnOnce(&mut Screen)>(&mut self, bg: (u8, u8, u8), draw: F) {
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (real_w, real_h) = self.out_size_or((1280, 720));
         self.canvas_rect = cabinet_canvas_rect(real_w, real_h);
         let ww = self.canvas_rect.width();
-        self.paint_2d_avail(bg, draw, ww);
+        let screen = screen_area(ww, self.canvas_rect.height());
+        self.paint_2d_avail(bg, draw, ww, screen);
     }
 
     /// Like [`Cabinet::paint_2d`], but reserving the flat side-panel column
     /// first (plan revision: "o painel nao pode estar dentro da TV") — the
     /// shelf's own screen buffer only ever spans the narrower grid area.
     fn paint_shelf<F: FnOnce(&mut Screen)>(&mut self, bg: (u8, u8, u8), draw: F) {
-        let (real_w, real_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (real_w, real_h) = self.out_size_or((1280, 720));
         self.canvas_rect = cabinet_canvas_rect(real_w, real_h);
         let (out_w, out_h) = (self.canvas_rect.width(), self.canvas_rect.height());
         let cab_w = out_w.saturating_sub(panel_rect(out_w, out_h).width());
-        self.paint_2d_avail(bg, draw, cab_w);
+        self.paint_2d_avail(bg, draw, cab_w, tube_area(cab_w, out_h));
     }
 
     /// Shared by `paint_2d`/`paint_shelf`: `self.canvas_rect` must already be
     /// set; `avail_w` is how much of its width the screen buffer gets (all
     /// of it for the plain 2D path, minus the panel for the shelf's).
-    fn paint_2d_avail<F: FnOnce(&mut Screen)>(&mut self, bg: (u8, u8, u8), draw: F, avail_w: u32) {
+    fn paint_2d_avail<F: FnOnce(&mut Screen)>(
+        &mut self,
+        bg: (u8, u8, u8),
+        draw: F,
+        avail_w: u32,
+        screen: Rect,
+    ) {
         let wh = self.canvas_rect.height();
-        self.screen = screen_area(avail_w, wh);
+        self.screen = screen;
         let (sw, sh) = (self.screen.width(), self.screen.height());
         self.ensure_screen_tex(sw, sh);
         self.ensure_bezel(avail_w, wh, self.screen);
@@ -4035,7 +4193,9 @@ impl Cabinet {
         } = self;
         let images = &*images;
         let st = screen_tex.as_mut().unwrap();
+        let k = st.w as f32 / sw.max(1) as f32;
         let _ = canvas.with_texture_canvas(&mut st.tex, |c| {
+            let _ = c.set_scale(k, k);
             c.set_draw_color(Color::RGB(bg.0, bg.1, bg.2));
             c.clear();
             let mut s = Screen {
@@ -4098,8 +4258,7 @@ impl Cabinet {
             chin_look,
         );
         self.tv_power_buttons = Some(chin);
-        self.close_button = draw_close_button(&mut self.canvas, &mut self.font);
-        self.minimize_button = draw_minimize_button(&mut self.canvas, &mut self.font);
+        self.window_buttons = draw_window_buttons(&mut self.canvas, self.fullscreen);
         self.canvas.set_viewport(None);
     }
 
@@ -4162,6 +4321,7 @@ impl Cabinet {
             self.dev_mode,
             self.core_status.as_deref(),
             panel_tv_on,
+            &self.nameplate,
         );
         self.canvas.set_viewport(None);
         let still = !self.timed_overlay();
@@ -4178,7 +4338,7 @@ impl Cabinet {
     ) -> Result<(), PlatformError> {
         self.paint_shelf(bg, draw);
 
-        let (ww, wh) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (ww, wh) = self.out_size_or((1280, 720));
         let canvas_rect = self.canvas_rect;
         let panel = panel_rect(canvas_rect.width(), canvas_rect.height());
         let screen = self.screen;
@@ -4194,8 +4354,8 @@ impl Cabinet {
         let settings_panel = self.settings_panel.as_ref();
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
             c.set_draw_color(Color::RGB(RECESS.0, RECESS.1, RECESS.2));
@@ -4212,16 +4372,14 @@ impl Cabinet {
                 nameplate_updates,
             );
             let _ = draw_settings_panel(c, font, settings_panel, panel);
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         self.screen_tex = Some(st);
         self.bezel = Some(bezel);
         outcome.map_err(|e| PlatformError::Sdl(e.to_string()))?;
@@ -4239,7 +4397,7 @@ impl Cabinet {
     ) -> Result<(), PlatformError> {
         self.paint_shelf(bg, draw);
 
-        let (ww, wh) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (ww, wh) = self.out_size_or((1280, 720));
         let canvas_rect = self.canvas_rect;
         let panel = panel_rect(canvas_rect.width(), canvas_rect.height());
         let screen = self.screen;
@@ -4262,8 +4420,8 @@ impl Cabinet {
         let core_status = self.core_status.as_deref();
         let nameplate = self.nameplate.as_str();
         let nameplate_updates = self.nameplate_updates;
-        let mut close_button = self.close_button;
-        let mut minimize_button = self.minimize_button;
+        let fullscreen = self.fullscreen;
+        let mut window_buttons = self.window_buttons;
         let mut saved: Result<(), PlatformError> = Ok(());
         let outcome = self.canvas.with_texture_canvas(&mut target, |c| {
             c.set_draw_color(Color::RGB(RECESS.0, RECESS.1, RECESS.2));
@@ -4291,17 +4449,16 @@ impl Cabinet {
                 dev_mode,
                 core_status,
                 tv_on,
+                nameplate,
             );
-            close_button = draw_close_button(c, font);
-            minimize_button = draw_minimize_button(c, font);
+            window_buttons = draw_window_buttons(c, fullscreen);
             c.set_viewport(None);
             saved = c
                 .read_pixels(None::<Rect>)
                 .and_then(|s| s.save_bmp(path))
                 .map_err(|e| PlatformError::Sdl(e.to_string()));
         });
-        self.close_button = close_button;
-        self.minimize_button = minimize_button;
+        self.window_buttons = window_buttons;
         self.screen_tex = Some(st);
         self.bezel = Some(bezel);
         outcome.map_err(|e| PlatformError::Sdl(e.to_string()))?;
@@ -4326,6 +4483,10 @@ impl Cabinet {
     }
 
     fn ensure_screen_tex(&mut self, w: u32, h: u32) {
+        // Em tela Retina o buffer do tubo tem os pixels físicos (o desenho
+        // dentro dele roda em escala 2, ver `paint_2d_avail`).
+        let k = self.canvas.scale().0.max(1.0);
+        let (w, h) = ((w as f32 * k).round() as u32, (h as f32 * k).round() as u32);
         if matches!(&self.screen_tex, Some(s) if s.w == w && s.h == h) {
             return;
         }
@@ -4358,7 +4519,7 @@ impl Cabinet {
 /// opening). Handed to the `frame_2d` / `capture_2d` closure.
 pub struct Screen<'a> {
     canvas: &'a mut WindowCanvas,
-    font: &'a mut Texture,
+    font: &'a mut Fonts,
     images: &'a ImageMap,
     w: u32,
     h: u32,
@@ -4536,6 +4697,80 @@ impl Screen<'_> {
         self.fill(x + w as i32 - t, y, thick, h, c);
     }
 
+    /// Texto Inter com o topo da linha em `top` (`line-height: normal`).
+    pub fn ui(&mut self, x: f32, top: f32, st: ui_font::Ui, s: &str) -> f32 {
+        self.font.text(self.canvas, x, top, st, s)
+    }
+
+    /// Texto Inter centrado na vertical em `mid`.
+    pub fn ui_mid(&mut self, x: f32, mid: f32, st: ui_font::Ui, s: &str) -> f32 {
+        self.font.text_mid(self.canvas, x, mid, st, s)
+    }
+
+    /// Texto Inter com a linha de base em `baseline` (o `y` de um `<text>`
+    /// de SVG).
+    pub fn ui_baseline(&mut self, x: f32, baseline: f32, st: ui_font::Ui, s: &str) -> f32 {
+        self.font.draw_baseline(self.canvas, x, baseline, st, s)
+    }
+
+    /// Uma linha de pixel `py` de `l` a `r`, com as pontas anti-serrilhadas
+    /// — para formas que o desenho monta linha a linha.
+    pub fn hspan(&mut self, py: i32, l: f32, r: f32, c: (u8, u8, u8, u8)) {
+        ui_shapes::row(self.canvas, py, l, r, c, 1.0);
+    }
+
+    /// Traço com pontas redondas (poli-linhas), espessura `w`.
+    pub fn stroke(&mut self, lines: &[Vec<(f32, f32)>], w: f32, c: (u8, u8, u8)) {
+        ui_shapes::stroke(self.canvas, lines, w, c);
+    }
+
+    /// Texto Inter centrado no retângulo.
+    pub fn ui_in(&mut self, r: (i32, i32, u32, u32), st: ui_font::Ui, s: &str) -> f32 {
+        self.font
+            .text_in(self.canvas, Rect::new(r.0, r.1, r.2, r.3), st, s)
+    }
+
+    /// Texto Inter alinhado à direita em `right`, centrado em `mid`.
+    pub fn ui_right(&mut self, right: f32, mid: f32, st: ui_font::Ui, s: &str) -> f32 {
+        self.font.text_right(self.canvas, right, mid, st, s)
+    }
+
+    /// Texto Inter quebrado em `max_w`; devolve o y abaixo da última linha.
+    pub fn ui_wrapped(
+        &mut self,
+        x: f32,
+        top: f32,
+        max_w: f32,
+        line_h: f32,
+        st: ui_font::Ui,
+        s: &str,
+    ) -> f32 {
+        self.font.wrapped(self.canvas, x, top, max_w, line_h, st, s)
+    }
+
+    /// Retângulo de cantos arredondados (anti-serrilhado por linha).
+    pub fn round_rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: (u8, u8, u8, u8)) {
+        ui_shapes::round_rect(self.canvas, x, y, w, h, r, c);
+    }
+
+    /// Círculo cheio.
+    pub fn disc(&mut self, cx: f32, cy: f32, r: f32, c: (u8, u8, u8, u8)) {
+        ui_shapes::round_rect(self.canvas, cx - r, cy - r, r * 2.0, r * 2.0, r, c);
+    }
+
+    /// Faixa com degradê vertical de `top` a `bottom`.
+    pub fn vgradient(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+        top: (u8, u8, u8),
+        bottom: (u8, u8, u8),
+    ) {
+        ui_shapes::vgradient(self.canvas, x, y, w, h, top, bottom);
+    }
+
     /// Draw `s` at `(x, y)`, `scale`x the glyph cell. Returns the advance width.
     pub fn text(&mut self, x: i32, y: i32, scale: u32, c: (u8, u8, u8), s: &str) -> i32 {
         self.font.set_color_mod(c.0, c.1, c.2);
@@ -4634,9 +4869,9 @@ impl Screen<'_> {
         let dh = (ih * scale).round() as i32;
         let dx = x + (bw as i32 - dw) / 2;
         let dy = y + (bh as i32 - dh) / 2;
-        let _ = self.canvas.copy(
-            &img.tex,
-            None::<sdl3::render::FRect>,
+        img.copy_to(
+            self.canvas,
+            None,
             Rect::new(dx, dy, dw.max(1) as u32, dh.max(1) as u32),
         );
     }
@@ -4655,9 +4890,9 @@ impl Screen<'_> {
         let dx = x + ((bw as i32 - dw) / 2);
         let dy = y + (bh as i32 - dh); // base ancorada no fundo
         self.canvas.set_clip_rect(Some(Rect::new(x, y, bw, bh)));
-        let _ = self.canvas.copy(
-            &img.tex,
-            None::<sdl3::render::FRect>,
+        img.copy_to(
+            self.canvas,
+            None,
             Rect::new(dx, dy, dw.max(1) as u32, dh.max(1) as u32),
         );
         self.canvas.set_clip_rect(None);
@@ -4680,9 +4915,9 @@ impl Screen<'_> {
         let dy = rect.1 as f32 - max_off * pan.clamp(0.0, 1.0);
         self.canvas
             .set_clip_rect(Some(Rect::new(rect.0, rect.1, rect.2, rect.3)));
-        let _ = self.canvas.copy(
-            &img.tex,
-            None::<sdl3::render::FRect>,
+        img.copy_to(
+            self.canvas,
+            None,
             Rect::new(
                 dx.round() as i32,
                 dy.round() as i32,
@@ -4731,7 +4966,7 @@ impl Screen<'_> {
             dh as u32,
         );
         let src = Rect::new(cx as i32, cy as i32, cw.max(1), ch.max(1));
-        let _ = self.canvas.copy(&img.tex, src, dst);
+        img.copy_to(self.canvas, Some(src), dst);
         Some(dst)
     }
 
@@ -4745,9 +4980,9 @@ impl Screen<'_> {
         let dh = (ih * scale).round() as i32;
         let dx = x + (bw as i32 - dw) / 2;
         let dy = y + bh as i32 - dh;
-        let _ = self.canvas.copy(
-            &img.tex,
-            None::<sdl3::render::FRect>,
+        img.copy_to(
+            self.canvas,
+            None,
             Rect::new(dx, dy, dw.max(1) as u32, dh.max(1) as u32),
         );
     }
@@ -4770,7 +5005,7 @@ impl Cabinet {
         while self.osd_queue.front().is_some_and(|e| e.until <= now) {
             self.osd_queue.pop_front();
         }
-        let (_, out_h) = self.canvas.output_size().unwrap_or((1280, 720));
+        let (_, out_h) = self.out_size_or((1280, 720));
         let Some(entry) = self.osd_queue.front() else {
             return;
         };
@@ -4969,7 +5204,7 @@ mod tests {
 
     use super::{
         fit_aspect_in, panel_cartridge_rects, panel_slot_base, panel_slot_mouth, screen_area,
-        wrapped_height, CART_WIDTH_FRAC, GLYPH_H, SEAT_HIDDEN_FRAC,
+        tube_area, wrapped_height, CART_WIDTH_FRAC, GLYPH_H, SEAT_HIDDEN_FRAC,
     };
     use sdl3::rect::Rect;
 
@@ -5070,13 +5305,29 @@ mod tests {
 
     #[test]
     fn screen_area_insets_with_a_wider_chin() {
-        let s = screen_area(1000, 1000);
-        assert_eq!(s.x(), 70); // 7% side
-        assert_eq!(s.y(), 50); // 5% top (plan revision: moldura superior fina)
-        assert_eq!(s.width(), 860); // 1000 - 2*70
-        assert_eq!(s.height(), 855); // 1000 - 50 top - 95 chin (9.5%)
-                                     // Never collapses to nothing on a tiny window.
+        // A TV da janela 1280×800 (920 de largura, painel de 360): a abertura
+        // máxima; `tube_area` tira dela o vidro 4:3.
+        let s = screen_area(920, 800);
+        assert_eq!(s.x(), 37); // 4% de cada lado
+        assert_eq!(s.y(), 12); // 1,5% em cima
+        assert_eq!(s.width(), 846); // 920 - 2*37
+        assert_eq!(s.height(), 720); // 800 - 12 - 68 de queixo (8,5%)
+
+        // Never collapses to nothing on a tiny window.
         assert!(screen_area(4, 4).width() >= 16);
+    }
+
+    #[test]
+    fn the_tube_matches_the_game_picture_and_keeps_the_chin() {
+        for (w, h) in [(920, 800), (1500, 1080), (1309, 958)] {
+            let t = tube_area(w, h);
+            let chin = (h as i32 - t.bottom()) as f32 / h as f32;
+            assert!((0.084..=0.134).contains(&chin), "{w}x{h}: {chin}");
+            assert!(t.top() >= screen_area(w, h).top());
+            let game = fit_aspect_in(t, 4.0 / 3.0);
+            assert!(game.width().abs_diff(t.width()) <= 1);
+            assert!(game.height().abs_diff(t.height()) <= 1);
+        }
     }
 
     #[test]

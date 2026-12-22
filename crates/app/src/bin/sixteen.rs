@@ -500,11 +500,11 @@ fn main() -> Result<()> {
         }
     }
 
-    // O menu de imagem da TV é ajustado no queixo, fora da tela de
-    // configurações: grava aqui, na saída, se mudou.
-    if sixteen_app::sync_tv_picture(&mut cfg, &cab) {
+    // O menu de imagem da TV e a tela cheia (botão de maximizar) mudam fora
+    // da tela de configurações: grava aqui, na saída, se mudou.
+    if sixteen_app::sync_from_cabinet(&mut cfg, &cab) {
         if let Err(e) = cfg.save() {
-            log::warn!("salvando o menu de imagem da TV: {e}");
+            log::warn!("salvando os ajustes da TV e da janela: {e}");
         }
     }
     log::info!("bye");
@@ -557,9 +557,7 @@ fn message_screen(plat: &mut Platform, cab: &mut Cabinet, title: &str, body: &st
             if cab.hit_close_button(ox, oy) {
                 return Ok(true);
             }
-            if cab.hit_minimize_button(ox, oy) {
-                cab.minimize();
-            } else {
+            if !cab.click_window_buttons(ox, oy) {
                 return Ok(false);
             }
         }

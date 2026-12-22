@@ -116,14 +116,12 @@ pub struct TextField {
 }
 
 impl TextField {
-    /// `initial` já preenche o campo (cursor no fim); `limit` em caracteres;
+    /// `initial` já preenche o campo (cursor no fim); `limit` em caracteres
+    /// vale para o que se digita: um texto antigo mais comprido entra inteiro
+    /// e só pode encolher, em vez de perder o fim sem aviso;
     /// `masked` mostra `*` no lugar do texto (senhas).
     pub fn new(initial: &str, limit: usize, masked: bool) -> Self {
-        let text: String = initial
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(limit)
-            .collect();
+        let text: String = initial.chars().filter(|c| !c.is_control()).collect();
         let cursor = text.chars().count();
         Self {
             text,
@@ -588,6 +586,13 @@ mod tests {
 
     #[test]
     fn field_inserts_at_the_cursor_and_respects_the_limit() {
+        // mais comprido que o limite: inteiro, mas não cresce
+        let mut old = TextField::new("abcdef", 4, false);
+        old.insert_str("x");
+        assert_eq!(old.text(), "abcdef");
+        old.backspace();
+        assert_eq!(old.text(), "abcde");
+
         let mut f = TextField::new("ab", 4, false);
         f.left();
         f.insert_str("X");

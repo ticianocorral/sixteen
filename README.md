@@ -25,7 +25,7 @@ of boxed games — all driven by gamepad or mouse, on macOS, Windows, Linux and
 the Steam Deck.
 
 > [!NOTE]
-> **2.0 is out.** Every game is now a single `.sixt` file. 1.x libraries
+> **3.0 is out**, with a redesigned living room. 1.x and 2.0 libraries
 > keep working as they are — see [Coming from 1.x](#coming-from-1x).
 
 SixteeN is **not a new emulator**: snes9x (the libretro core) runs the games,
@@ -34,7 +34,7 @@ personal, non-commercial project.
 
 ## Contents
 
-- [What's new in 2.0](#whats-new-in-20)
+- [What's new in 3.0](#whats-new-in-30)
 - [Features](#features)
 - [Download](#download)
 - [Getting started](#getting-started)
@@ -43,7 +43,20 @@ personal, non-commercial project.
 - [Architecture](#architecture)
 - [Versioning and licenses](#versioning-and-licenses)
 
-## What's new in 2.0
+## What's new in 3.0
+
+- **A redesigned room.** New TV, side panel and console, with a bigger game
+  picture and the same 4:3 glass on every screen.
+- **Everything inside the TV.** The notebook and the save, load, screenshot
+  and menu dialogs now open on the tube.
+- **Pin more than one.** Pin several screenshots and notes and flip through
+  them in the panel.
+- **Cheats at a glance.** A light above the console shows which cheats are
+  on, and the Cheat Genius screen can be turned off in the settings.
+- **Window buttons everywhere.** Close, minimize and maximize on every screen,
+  windowed or fullscreen.
+
+What 2.0 brought:
 
 - **One file per game.** A `.sixt` holds the ROM, box, back cover, logo,
   cartridge art, manual, screenshots and game details. Copy one file and the

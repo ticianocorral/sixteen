@@ -135,7 +135,7 @@ fn fill_rgba(canvas: &mut WindowCanvas, x: i32, y: i32, w: u32, h: u32, c: (u8, 
 /// Texto com a sombra de 2px do OSD da TV, centrado em `cx`.
 fn osd_text_centered(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     cx: i32,
     y: i32,
     scale: u32,
@@ -183,7 +183,7 @@ struct Mouth {
 /// gabinete); os botões clicáveis vão para `out` (reaproveitado).
 pub(super) fn draw_blow_scene(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     images: &ImageMap,
     screen: Rect,
     panel: Rect,
@@ -207,7 +207,7 @@ pub(super) fn draw_blow_scene(
 /// contatos; `None` enquanto ainda não tombou (a borda não aparece).
 fn draw_cartridge(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     images: &ImageMap,
     screen: Rect,
     panel: Rect,
@@ -220,9 +220,11 @@ fn draw_cartridge(
     // na segunda metade o cartucho tomba, mostrando a face de baixo.
     let e = smooth(scene.lift);
     let pose = smooth((scene.lift - 0.3) / 0.7);
+    let slot = super::panel_game::console_rect(panel);
     let start = (
         panel.x() as f32 + panel.width() as f32 / 2.0,
-        panel.y() as f32 + 150.0,
+        // o meio do cartucho em pé, acima do corpo do console
+        slot.y() as f32 + slot.height() as f32 * 0.22,
         panel.width() as f32 * 0.62,
     );
     let end = (sx + sw / 2.0, sy + sh * 0.44, (sw * 0.48).min(sh * 0.74));
@@ -612,7 +614,7 @@ fn draw_air_and_dust(canvas: &mut WindowCanvas, scene: &BlowScene, m: &Mouth, sh
 }
 
 /// O OSD da cena: a dica no alto, o fôlego (e o microfone) e os contatos.
-fn draw_osd(canvas: &mut WindowCanvas, font: &mut Texture, screen: Rect, scene: &BlowScene) {
+fn draw_osd(canvas: &mut WindowCanvas, font: &mut Fonts, screen: Rect, scene: &BlowScene) {
     let (sx, sy) = (screen.x() as f32, screen.y() as f32);
     let (sw, sh) = (screen.width() as f32, screen.height() as f32);
     let clean = scene.clean.clamp(0.0, 1.0);
@@ -739,7 +741,7 @@ fn draw_osd(canvas: &mut WindowCanvas, font: &mut Texture, screen: Rect, scene: 
 /// Os dois botões, centrados embaixo: inserir de novo e guardar.
 fn draw_buttons(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     screen: Rect,
     out: &mut Vec<(BlowButton, Rect)>,
 ) {

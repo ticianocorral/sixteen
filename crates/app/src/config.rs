@@ -53,6 +53,10 @@ pub struct Config {
     /// Ally, notebook) — além do clique/Y. Desligado por padrão: o
     /// microfone só abre durante a cena, e só com isto ligado.
     pub blow_mic: bool,
+    /// A tela do Cheat Genius ao ligar o console (e no RESET). Desligada, o
+    /// jogo abre direto e sem cheats; os escolhidos continuam salvos. Ligada
+    /// por padrão. Seção "jogo" das configurações.
+    pub cheat_genius: bool,
     /// O som do jogo pelo alto-falante da própria TV (mono, abafado) em
     /// vez do 3 em 1 estéreo (o padrão). Seção de vídeo.
     pub tv_speaker: bool,
@@ -268,6 +272,8 @@ struct Raw {
     #[serde(default)]
     blow_mic: Option<bool>,
     #[serde(default)]
+    cheat_genius: Option<bool>,
+    #[serde(default)]
     tv_speaker: Option<bool>,
     #[serde(default)]
     flyback_whine: Option<bool>,
@@ -321,6 +327,7 @@ impl Config {
             night_pick: false,
             bad_contact: BadContact::Off,
             blow_mic: false,
+            cheat_genius: true,
             tv_speaker: false,
             flyback_whine: false,
             burn_in: false,
@@ -427,6 +434,9 @@ impl Config {
                 ),
             }
         }
+        if let Some(g) = raw.cheat_genius {
+            self.cheat_genius = g;
+        }
         if let Some(m) = raw.blow_mic {
             self.blow_mic = m;
         }
@@ -522,6 +532,7 @@ impl Config {
              # night_pick: show a \"tonight's pick\" button on the shelf (off by default).\n\
              # bad_contact: cartridge bad contact on first power-on — off (default), rare or 90s.\n\
              # blow_mic: blow into the real microphone to clean the cartridge (off by default).\n\
+             # cheat_genius: the Cheat Genius screen at power-on and reset (off = no cheats).\n\
              # tv_speaker: game sound through the TV's own small mono speaker (off = 3-in-1 stereo).\n\
              # flyback_whine: the ~15 kHz flyback whine while the TV is on (off by default).\n\
              # burn_in: hours on the same game lightly mark the HUD on the tube (off by default).\n\
@@ -544,6 +555,7 @@ impl Config {
         s.push_str(&format!("night_pick = {}\n", self.night_pick));
         s.push_str(&format!("bad_contact = {:?}\n", self.bad_contact.as_str()));
         s.push_str(&format!("blow_mic = {}\n", self.blow_mic));
+        s.push_str(&format!("cheat_genius = {}\n", self.cheat_genius));
         s.push_str(&format!("tv_speaker = {}\n", self.tv_speaker));
         s.push_str(&format!("flyback_whine = {}\n", self.flyback_whine));
         s.push_str(&format!("burn_in = {}\n", self.burn_in));
@@ -651,6 +663,7 @@ pub(crate) mod tests {
             night_pick: false,
             bad_contact: BadContact::Off,
             blow_mic: false,
+            cheat_genius: true,
             tv_speaker: false,
             flyback_whine: false,
             burn_in: false,
@@ -859,13 +872,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn old_cheat_genius_key_is_ignored() {
-        // A chave saiu (o Cheat Genius é o único jeito de usar cheats);
-        // um config.toml antigo com ela continua carregando.
-        let raw: Raw = toml::from_str("cheat_genius = false").unwrap();
+    fn cheat_genius_defaults_on_and_round_trips() {
         let mut cfg = defaults();
-        cfg.apply(raw).unwrap();
-        assert!(!cfg.to_toml().contains("cheat_genius"));
+        assert!(cfg.cheat_genius);
+        cfg.apply(toml::from_str("cheat_genius = false").unwrap())
+            .unwrap();
+        assert!(!cfg.cheat_genius);
+        let mut round = defaults();
+        round
+            .apply(toml::from_str(&cfg.to_toml()).unwrap())
+            .unwrap();
+        assert!(!round.cheat_genius);
     }
 
     #[test]

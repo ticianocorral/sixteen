@@ -17,7 +17,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)] // canvas/font/images + 4 layout facts
 pub(super) fn draw_chin_osd(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     images: &ImageMap,
     screen: Rect,
     _out_h: u32,
@@ -102,7 +102,7 @@ pub(super) fn draw_chin_osd(
         );
     }
     let draw_row = |canvas: &mut WindowCanvas,
-                    font: &mut Texture,
+                    font: &mut Fonts,
                     y: i32,
                     row_right: i32,
                     segments: &[(String, (u8, u8, u8))]| {
@@ -153,7 +153,7 @@ pub(super) type UpdateArrowRects = (Option<Rect>, Option<Rect>);
 
 pub(super) fn draw_brand(
     canvas: &mut WindowCanvas,
-    font: &mut Texture,
+    font: &mut Fonts,
     screen: Rect,
     out_h: u32,
     label: &str,
@@ -162,9 +162,19 @@ pub(super) fn draw_brand(
     let mut arrows: UpdateArrowRects = (None, None);
     let chin_top = screen.bottom();
     let chin_h = out_h as i32 - chin_top;
-    if chin_h < 24 {
+    // O queixo do protótipo tem só a logo e a placa: a versão aparece só
+    // quando há atualização (a seta verde é o convite para atualizar).
+    if chin_h < 24 || !(updates.0 || updates.1) {
         return arrows;
     }
+    // ao lado da logo (40 px de altura, ~2,6:1)
+    let s = super::controls::chin_scale(screen, out_h);
+    let screen = Rect::new(
+        screen.left() + (40.0 * s * 2.6 + 18.0) as i32,
+        screen.y(),
+        screen.width(),
+        screen.height(),
+    );
     // A '\n' in the label stacks lines (plan revision: "no nameplate colocar
     // a versão do snes9x abaixo do sixteen") — the block centred in
     // the chin. When the chin can't fit them all, keep only the first (the

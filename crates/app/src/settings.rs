@@ -16,7 +16,8 @@ use anyhow::Result;
 #[allow(unused_imports)]
 use sixteen_platform::tr;
 use sixteen_platform::{
-    Cabinet, MenuMode, MenuNav, Platform, Screen, SettingsButton, SettingsPanelInfo,
+    ui_ellipsize, Cabinet, MenuMode, MenuNav, Platform, Screen, SettingsButton, SettingsPanelInfo,
+    Ui,
 };
 
 use crate::config::Config;
@@ -24,17 +25,21 @@ use crate::controls_screen::{self, ControlsScreen};
 use crate::core_update::{self, CoreUpdateMsg};
 use crate::rom_rename::{self, RenameOutcome};
 
-const BG: (u8, u8, u8) = (18, 18, 20);
-const TEXT: (u8, u8, u8) = (232, 232, 232);
-const DIM: (u8, u8, u8) = (150, 150, 158);
-const HINT: (u8, u8, u8) = (120, 116, 108);
+/// O fundo do tubo nas configurações e as cores do protótipo.
+const BG: (u8, u8, u8) = (21, 18, 15);
+const CAPTION: (u8, u8, u8) = (138, 133, 126);
+const TITLE: (u8, u8, u8) = (241, 237, 230);
+const ROW_TEXT: (u8, u8, u8) = (232, 227, 219);
+const ARROW: (u8, u8, u8) = (143, 137, 127);
 
-const MARGIN: i32 = 40;
-const ROW_H: i32 = 30;
-/// Where the row list starts, vertically — right under the title (drawn at
-/// scale 2, so `2 * GLYPH_H` tall) plus a little breathing room. Shared by
-/// the draw functions and the click hit-test so they can't drift apart.
-const LIST_TOP: i32 = MARGIN + 50;
+/// A coluna de conteúdo: 716 px centrados (o protótipo põe 56 de cada lado).
+const CONTENT_W: f32 = 716.0;
+/// Uma linha tem 52 de altura e 4 até a próxima.
+const ROW_H: i32 = 56;
+/// Onde as linhas começam: embaixo do "CONFIGURAÇÕES" e do título (que
+/// ficam em 34 e 52) e da folga de 14. Compartilhado pelo desenho e pelo
+/// clique.
+const LIST_TOP: i32 = 105;
 
 /// The settings sections, in panel order — the tube shows one section's
 /// rows at a time; the panel's `Section(i)` buttons switch between them
@@ -72,8 +77,8 @@ fn step_section(sec: usize, forward: bool) -> usize {
 fn row_count(sec: usize) -> usize {
     match sec {
         SEC_CONTROLES => controls_screen::ROWS,
-        // mau contato / soprar
-        SEC_JOGO => 2,
+        // mau contato / soprar / Cheat Genius
+        SEC_JOGO => 3,
         // tela cheia / som do jogo / chiado / flyback / burn-in / visual
         SEC_IMAGEM => 7,
         // tema / sugestão da noite / renomear ROMs
@@ -90,7 +95,9 @@ fn row_count(sec: usize) -> usize {
 /// `run`, so they can't drift apart.
 fn row_at(sec: usize, y: i32) -> Option<usize> {
     if sec == SEC_CONTROLES {
-        return ControlsScreen::row_at(y, LIST_TOP);
+        // A tela de controles tem layout em duas dimensões: o clique dela
+        // passa por `ControlsScreen::row_at` com x e a largura da tela.
+        return None;
     }
     let count = row_count(sec);
     if y < LIST_TOP {
@@ -116,13 +123,13 @@ enum CoreStatus {
 /// hiss...), mas o `sixteen.cfg` é gravado UMA vez, ao sair, se algo mudou
 /// — segurar uma seta num ajuste gerava uma gravação por passo.
 pub fn run(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Result<bool> {
-    // O menu de imagem da TV pode ter mudado desde a última gravação:
-    // entra no `cfg` antes, para esta gravação não salvar o valor velho.
-    crate::sync_tv_picture(cfg, cab);
+    // O menu de imagem da TV e a tela cheia podem ter mudado desde a última
+    // gravação: entram no `cfg` antes, para não salvar o valor velho.
+    let stale = crate::sync_from_cabinet(cfg, cab);
     let before = cfg.to_toml();
     let result = run_screen(plat, cab, cfg);
     plat.set_hold_pad_order(false);
-    if cfg.to_toml() != before {
+    if stale || cfg.to_toml() != before {
         if let Err(e) = cfg.save() {
             log::warn!("settings: saving config: {e}");
         }
@@ -191,8 +198,9 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
                 if cab.hit_close_button(ox, oy) {
                     return Ok(true);
                 }
-                if cab.hit_minimize_button(ox, oy) {
-                    cab.minimize();
+                if cab.click_window_buttons(ox, oy) {
+                    // a linha "Tela cheia" acompanha
+                    cfg.fullscreen = cab.is_fullscreen();
                     continue;
                 }
                 match cab.hit_settings_button(ox, oy) {
@@ -203,8 +211,13 @@ fn run_screen(plat: &mut Platform, cab: &mut Cabinet, cfg: &mut Config) -> Resul
                         controls.cancel();
                     }
                     None => {
-                        if let Some((_, ly)) = cab.hit_screen_point(ox, oy) {
-                            if let Some(i) = row_at(sec, ly) {
+                        if let Some((lx, ly)) = cab.hit_screen_point(ox, oy) {
+                            let hit = if sec == SEC_CONTROLES {
+                                controls.row_at(lx, ly)
+                            } else {
+                                row_at(sec, ly)
+                            };
+                            if let Some(i) = hit {
                                 if sec == SEC_CONTROLES {
                                     controls.sel = i;
                                     controls.activate(plat, cfg);
@@ -333,7 +346,8 @@ fn activate_cfg(cfg: &mut Config, sec: usize, i: usize) -> RowAction {
         SEC_JOGO => {
             match i {
                 0 => cfg.bad_contact = cfg.bad_contact.cycle(),
-                _ => cfg.blow_mic = !cfg.blow_mic,
+                1 => cfg.blow_mic = !cfg.blow_mic,
+                _ => cfg.cheat_genius = !cfg.cheat_genius,
             }
             RowAction::Cfg(RowEffect::None)
         }
@@ -409,6 +423,10 @@ fn adjust_cfg(cfg: &mut Config, sec: usize, sel: usize, right: bool) -> RowEffec
         }
         (SEC_JOGO, 1) => {
             cfg.blow_mic = !cfg.blow_mic;
+            RowEffect::None
+        }
+        (SEC_JOGO, 2) => {
+            cfg.cheat_genius = !cfg.cheat_genius;
             RowEffect::None
         }
         (SEC_IMAGEM, 5) => {
@@ -669,41 +687,57 @@ struct View<'a> {
 }
 
 fn draw_section(d: &mut Screen, cfg: &Config, v: &View) {
+    draw_header(d, section_names()[v.sec.min(4)]);
     draw_section_body(d, cfg, v);
-    // A legenda dos botões do controle, em todas as seções.
     draw_pad_legend(d, v.sec);
 }
 
-/// A legenda de botões, uma linha acima da dica de cada seção — o mesmo
-/// estilo (`HINT`, escala 1). LB/RB trocam de seção; o resto é por linha.
+/// "CONFIGURAÇÕES" pequeno e o nome da seção grande, como no protótipo.
+fn draw_header(d: &mut Screen, title: &str) {
+    let x = content_left(d);
+    d.ui(
+        x,
+        34.0,
+        Ui::new(12.0, CAPTION).semi().track(0.16),
+        &tr!("settings", "configurações").to_uppercase(),
+    );
+    d.ui(x, 52.5, Ui::new(28.0, TITLE).bold(), title);
+}
+
+/// A esquerda do conteúdo: 716 px centrados no tubo.
+fn content_left(d: &Screen) -> f32 {
+    ((d.size().0 as f32 - CONTENT_W) / 2.0).round()
+}
+
+/// A legenda de botões no pé do tubo — as teclas do controle e o que
+/// fazem. LB/RB trocam de seção.
 fn draw_pad_legend(d: &mut Screen, sec: usize) {
-    let text = match sec {
-        SEC_CONTROLES => tr!(
-            "Up/Down row  Left/Right adjust  A change  LB/RB section  B back",
-            "Cima/Baixo linha  Esq./Dir. ajusta  A muda  LB/RB seção  B volta"
-        ),
-        _ => tr!(
-            "Up/Down row  Left/Right adjust  A change/open  LB/RB section  B back",
-            "Cima/Baixo linha  Esq./Dir. ajusta  A muda/abre  LB/RB seção  B volta"
-        ),
+    let (w, h) = d.size();
+    let items: Vec<(&str, &str)> = if sec == SEC_CONTROLES {
+        vec![
+            ("✥", tr!("choose button", "escolhe o botão")),
+            ("A", tr!("change", "muda")),
+            ("LB RB", tr!("section", "seção")),
+            ("B", tr!("back", "volta")),
+        ]
+    } else {
+        vec![
+            ("↕", tr!("row", "linha")),
+            ("↔", tr!("adjust", "ajusta")),
+            ("A", tr!("change", "muda")),
+            ("LB RB", tr!("section", "seção")),
+            ("B", tr!("back", "volta")),
+        ]
     };
-    d.text(MARGIN, d.size().1 as i32 - MARGIN - 22, 1, DIM, text);
+    crate::key_legend::draw(d, &items, w, h as f32 - 50.0, crate::key_legend::Caps::Pill);
 }
 
 fn draw_section_body(d: &mut Screen, cfg: &Config, v: &View) {
     match v.sec {
         SEC_CONTROLES => {
-            d.text(MARGIN, MARGIN, 2, TEXT, tr!("controls", "controles"));
             if let Some((controls, plat)) = v.controls {
-                controls.draw(d, plat, cfg, LIST_TOP, MARGIN);
+                controls.draw(d, plat, cfg);
             }
-            draw_hint(
-                d,
-                tr!(
-                    "pick keyboard or a controller in the first row -- click a button to change it",
-                    "escolha teclado ou controle na primeira linha -- clique num botão pra trocar"
-                ),
-            );
         }
         SEC_IMAGEM => draw_imagem(d, cfg, v.sel),
         SEC_ESTANTE => draw_estante(d, cfg, v.sel, v.rename_status),
@@ -712,181 +746,173 @@ fn draw_section_body(d: &mut Screen, cfg: &Config, v: &View) {
     }
 }
 
-/// O título e as linhas de uma seção simples.
-fn draw_rows(d: &mut Screen, title: &str, rows: &[String], sel: usize) {
-    d.text(MARGIN, MARGIN, 2, TEXT, title);
-    let mut y = LIST_TOP;
-    for (i, row) in rows.iter().enumerate() {
-        draw_row(d, MARGIN, y, row, i == sel);
-        y += ROW_H;
+/// O que uma linha mostra à direita: uma chave, um valor com ‹ › ou nada
+/// (as que executam algo).
+enum Val {
+    Switch(bool),
+    Pick(String),
+    Act,
+}
+
+struct Row {
+    label: String,
+    val: Val,
+}
+
+fn row(label: &str, val: Val) -> Row {
+    Row {
+        label: label.to_string(),
+        val,
+    }
+}
+
+/// As linhas de uma seção simples: 52 de altura, 4 entre elas; a
+/// escolhida ganha o fundo lilás e a barrinha à esquerda.
+fn draw_rows(d: &mut Screen, rows: &[Row], sel: usize) {
+    let x = content_left(d);
+    for (i, r) in rows.iter().enumerate() {
+        let y = (LIST_TOP + i as i32 * ROW_H) as f32;
+        let mid = y + 26.0;
+        if i == sel {
+            d.round_rect(x, y, CONTENT_W, 52.0, 8.0, (138, 111, 214, 46));
+            // a barrinha de 3 px acompanha a curva do canto
+            for py in y as i32..(y + 52.0) as i32 {
+                let cy = py as f32 + 0.5;
+                let k = if cy < y + 8.0 {
+                    y + 8.0 - cy
+                } else if cy > y + 44.0 {
+                    cy - (y + 44.0)
+                } else {
+                    0.0
+                };
+                let l = x + 8.0 - (64.0 - k * k).max(0.0).sqrt();
+                if l < x + 3.0 {
+                    d.hspan(py, l, x + 3.0, (138, 111, 214, 255));
+                }
+            }
+        }
+        let right = x + CONTENT_W - 18.0;
+        let room = match &r.val {
+            Val::Switch(on) => {
+                let (bg, knob, kx) = if *on {
+                    ((106, 79, 179, 255), (243, 239, 255, 255), 18.0)
+                } else {
+                    ((58, 54, 49, 255), (143, 137, 127, 255), 2.0)
+                };
+                let sx = right - 40.0;
+                d.round_rect(sx, mid - 12.0, 40.0, 24.0, 12.0, bg);
+                d.disc(sx + kx + 10.0, mid, 10.0, knob);
+                40.0
+            }
+            Val::Pick(v) => {
+                let arrow = Ui::new(16.0, ARROW);
+                let st = Ui::new(16.0, TITLE);
+                let mut rx = right;
+                rx -= d.ui_right(rx, mid, arrow, "›") + 10.0;
+                let shown = ui_ellipsize(st, v, CONTENT_W * 0.55);
+                rx -= d.ui_right(rx, mid, st, &shown) + 10.0;
+                rx -= d.ui_right(rx, mid, arrow, "‹");
+                right - rx
+            }
+            Val::Act => 0.0,
+        };
+        let st = Ui::new(16.0, ROW_TEXT);
+        let label = ui_ellipsize(st, &r.label, CONTENT_W - 36.0 - room - 16.0);
+        d.ui_mid(x + 18.0, mid, st, &label);
     }
 }
 
 fn draw_jogo(d: &mut Screen, cfg: &Config, sel: usize) {
     let rows = [
-        tr!(
-            format!(
-                "Cartridge bad contact: {}",
-                bad_contact_name(cfg.bad_contact)
-            ),
-            format!(
-                "Mau contato do cartucho: {}",
-                bad_contact_name(cfg.bad_contact)
-            ),
+        row(
+            tr!("Cartridge bad contact", "Mau contato do cartucho"),
+            Val::Pick(bad_contact_name(cfg.bad_contact).to_string()),
         ),
-        tr!(
-            format!("Blow into the microphone: {}", on_off(cfg.blow_mic)),
-            format!("Soprar no microfone: {}", on_off(cfg.blow_mic)),
+        row(
+            tr!("Blow into the microphone", "Soprar no microfone"),
+            Val::Switch(cfg.blow_mic),
+        ),
+        row(
+            tr!("Cheat Genius at power-on", "Cheat Genius ao ligar o jogo"),
+            Val::Switch(cfg.cheat_genius),
         ),
     ];
-    draw_rows(d, tr!("game", "jogo"), &rows, sel);
-    draw_hint(
-        d,
-        tr!(
-            "click an option to change it -- gamepad arrows adjust, A confirms",
-            "clique numa opção pra mudar -- setas do gamepad ajustam, A confirma"
-        ),
-    );
-}
-
-/// "ligado"/"desligado" (ou on/off) para as linhas de liga-desliga.
-fn on_off(v: bool) -> &'static str {
-    if v {
-        tr!("on", "ligado")
-    } else {
-        tr!("off", "desligado")
-    }
+    draw_rows(d, &rows, sel);
 }
 
 fn draw_imagem(d: &mut Screen, cfg: &Config, sel: usize) {
+    let sound = if cfg.tv_speaker {
+        tr!("TV speaker (mono)", "alto-falante da TV (mono)")
+    } else {
+        tr!("3-in-1 stereo", "3 em 1 estéreo")
+    };
     let rows = [
-        tr!(
-            format!("Fullscreen: {}", if cfg.fullscreen { "on" } else { "off" }),
-            format!(
-                "Tela cheia: {}",
-                if cfg.fullscreen {
-                    "ligada"
-                } else {
-                    "desligada"
-                }
-            )
+        row(tr!("Fullscreen", "Tela cheia"), Val::Switch(cfg.fullscreen)),
+        row(
+            tr!("Game sound", "Som do jogo"),
+            Val::Pick(sound.to_string()),
         ),
-        tr!(
-            format!(
-                "Game sound: {}",
-                if cfg.tv_speaker {
-                    "TV speaker (mono)"
-                } else {
-                    "3-in-1 stereo"
-                }
-            ),
-            format!(
-                "Som do jogo: {}",
-                if cfg.tv_speaker {
-                    "alto-falante da TV (mono)"
-                } else {
-                    "3 em 1 estéreo"
-                }
-            )
+        row(
+            tr!("TV static hiss", "Chiado da TV fora do ar"),
+            Val::Switch(cfg.hiss_on_static),
         ),
-        tr!(
-            format!("TV static hiss: {}", on_off(cfg.hiss_on_static)),
-            format!("Chiado da TV fora do ar: {}", on_off(cfg.hiss_on_static))
+        row(
+            tr!("Flyback whine (~15 kHz)", "Chiado do flyback (~15 kHz)"),
+            Val::Switch(cfg.flyback_whine),
         ),
-        tr!(
-            format!("Flyback whine (~15 kHz): {}", on_off(cfg.flyback_whine)),
-            format!("Chiado do flyback (~15 kHz): {}", on_off(cfg.flyback_whine))
+        row(
+            tr!("Tube burn-in", "Burn-in do tubo"),
+            Val::Switch(cfg.burn_in),
         ),
-        tr!(
-            format!("Tube burn-in: {}", on_off(cfg.burn_in)),
-            format!("Burn-in do tubo: {}", on_off(cfg.burn_in))
+        row(
+            tr!("Screen look", "Visual da tela"),
+            Val::Pick(cfg.screen_look.label().to_string()),
         ),
-        tr!(
-            format!("Screen look: < {} >", cfg.screen_look.label()),
-            format!("Visual da tela: < {} >", cfg.screen_look.label())
-        ),
-        tr!(
-            format!("Lines & mask: < {} >", cfg.screen_lines.label()),
-            format!("Linhas e máscara: < {} >", cfg.screen_lines.label())
+        row(
+            tr!("Lines & mask", "Linhas e máscara"),
+            Val::Pick(cfg.screen_lines.label().to_string()),
         ),
     ];
-    draw_rows(d, tr!("picture & sound", "imagem e som"), &rows, sel);
-    draw_hint(
-        d,
-        tr!(
-            "brightness, contrast, color and sharpness: the TV's MENU button",
-            "brilho, contraste, cor e nitidez: no botão MENU da TV"
-        ),
-    );
+    draw_rows(d, &rows, sel);
 }
 
 fn draw_estante(d: &mut Screen, cfg: &Config, sel: usize, rename_status: Option<&str>) {
     let rows = [
-        tr!(
-            format!("Theme: {}", shelf_theme_name(cfg.shelf_theme)),
-            format!("Tema: {}", shelf_theme_name(cfg.shelf_theme)),
+        row(
+            tr!("Theme", "Tema"),
+            Val::Pick(shelf_theme_name(cfg.shelf_theme).to_string()),
         ),
-        tr!(
-            format!("Tonight's pick: {}", on_off(cfg.night_pick)),
-            format!("Sugestão da noite: {}", on_off(cfg.night_pick)),
+        row(
+            tr!("Tonight's pick", "Sugestão da noite"),
+            Val::Switch(cfg.night_pick),
         ),
-        rename_status
-            .unwrap_or(tr!(
+        row(
+            rename_status.unwrap_or(tr!(
                 "Rename ROMs to No-Intro names",
                 "Renomear ROMs para nomes No-Intro"
-            ))
-            .to_string(),
-    ];
-    draw_rows(d, tr!("shelf", "estante"), &rows, sel);
-    draw_hint(
-        d,
-        tr!(
-            "click an option to change or run it",
-            "clique numa opção pra mudar ou executar"
+            )),
+            Val::Act,
         ),
-    );
+    ];
+    draw_rows(d, &rows, sel);
 }
 
 fn draw_sistema(d: &mut Screen, cfg: &Config, sel: usize, core_status: &CoreStatus) {
     let rows = [
-        core_row_label(core_status),
-        tr!(
-            format!(
-                "Check for updates on launch: {}",
-                if cfg.check_updates_on_start {
-                    "yes"
-                } else {
-                    "no"
-                }
+        row(&core_row_label(core_status), Val::Act),
+        row(
+            tr!(
+                "Check for updates on launch",
+                "Verificar atualizações ao abrir"
             ),
-            format!(
-                "Verificar atualizações ao abrir: {}",
-                if cfg.check_updates_on_start {
-                    "sim"
-                } else {
-                    "não"
-                }
-            )
+            Val::Switch(cfg.check_updates_on_start),
         ),
-        tr!(
-            format!("Language: {}", lang_value_name(cfg.lang)),
-            format!("Idioma: {}", lang_value_name(cfg.lang)),
+        row(
+            tr!("Language", "Idioma"),
+            Val::Pick(lang_value_name(cfg.lang).to_string()),
         ),
     ];
-    draw_rows(d, tr!("system", "sistema"), &rows, sel);
-    draw_hint(
-        d,
-        tr!(
-            "click an option to run or toggle it",
-            "clique numa opção pra executar ou alternar"
-        ),
-    );
-}
-
-/// The one-line help at the bottom of the tube, inside it like the shelf's
-/// own footer text (shared by every section so the sections read the same).
-fn draw_hint(d: &mut Screen, s: &str) {
-    d.text(MARGIN, d.size().1 as i32 - MARGIN, 1, HINT, s);
+    draw_rows(d, &rows, sel);
 }
 
 /// Headless preview of one section (dev/testing) — not part of the
@@ -924,11 +950,6 @@ pub fn capture_preview(
         .map_err(|e| anyhow::anyhow!(e.to_string()))
 }
 
-fn draw_row(d: &mut Screen, x: i32, y: i32, label: &str, selected: bool) {
-    let (cursor, color) = if selected { ("> ", TEXT) } else { ("  ", DIM) };
-    d.text(x, y, 1, color, &format!("{cursor}{label}"));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -964,7 +985,7 @@ mod tests {
     #[test]
     fn row_counts_match_each_section() {
         assert_eq!(row_count(SEC_CONTROLES), controls_screen::ROWS);
-        assert_eq!(row_count(SEC_JOGO), 2);
+        assert_eq!(row_count(SEC_JOGO), 3);
         assert_eq!(row_count(SEC_IMAGEM), 7);
         assert_eq!(row_count(SEC_ESTANTE), 3);
         assert_eq!(row_count(SEC_SISTEMA), 3);
@@ -1012,7 +1033,6 @@ mod tests {
         ]));
         // "Português (Brasil)" é nome próprio: igual nos dois idiomas.
         assert_eq!(lang_value_name(LangOpt::Pt), "Português (Brasil)");
-        assert!(all_distinct(&[on_off(true), on_off(false)]));
         assert!(all_distinct(&section_names()));
     }
 
@@ -1080,6 +1100,7 @@ mod tests {
         type Toggle = (usize, usize, fn(&Config) -> bool);
         let cases: &[Toggle] = &[
             (SEC_JOGO, 1, |c| c.blow_mic),
+            (SEC_JOGO, 2, |c| c.cheat_genius),
             (SEC_ESTANTE, 1, |c| c.night_pick),
             (SEC_SISTEMA, 1, |c| c.check_updates_on_start),
             (SEC_IMAGEM, 0, |c| c.fullscreen),

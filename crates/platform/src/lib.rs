@@ -9,6 +9,9 @@ pub mod sysinfo;
 pub mod tr;
 
 pub use audio::{AudioIn, AudioOut};
+pub use cabinet::ui_font::{
+    ellipsize as ui_ellipsize, measure as ui_measure, wrap as ui_wrap, Ui, Weight as UiWeight,
+};
 pub use cabinet::{
     osk_layout, prepare_art, BlowButton, BlowScene, Cabinet, Dust, FrameRef, HltbBar, HltbBars,
     IgdbSection, Osk, OskAct, OskLayout, OskOutcome, PadFocus, PanelButton, PanelSection, Picture,
