@@ -158,7 +158,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
 
     <div style="margin-top:auto; display:flex; justify-content:space-between; align-items:flex-end;">
       <div class="mono" style="font-size:9.5px; color:var(--tinta-fraca); line-height:1.7;">
-        Acompanha o Manual do Jogador<br>Versão do app 1.1 · 2026
+        Acompanha o Manual do Jogador<br>Versão do app 3.0.1 · 2026
       </div>
       <div class="mono" style="font-size:9.5px; color:var(--tinta-fraca); text-align:right; line-height:1.7;">
         Promessa deste guia: nenhum parágrafo<br>vai exigir que você saiba programar.
@@ -215,7 +215,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
         <span class="box-tag">POR QUE “SNES”?</span>
         <p style="margin-bottom:0;">SNES é a sigla em inglês para Super Nintendo
         (<span class="mono" style="font-size:11px;">Super Nintendo Entertainment System</span>).
-        O nome do app é, literalmente, “a experiência Super Nintendo”.</p>
+        O nome do app vem dos 16 bits do console: <i>sixteen</i>, em inglês.</p>
       </div>
     </div>
   </div>
@@ -238,7 +238,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <tr><th style="width:33%;">No console real…</th><th>No SixteeN…</th></tr>
       <tr><td><b>A TV de tubo</b>, ligada no canal 3</td><td>Um <b>desenho na janela</b>: curvatura, brilho e ruído imitam o tubo. O app redesenha tudo a cada instante — não é um vídeo.</td></tr>
       <tr><td><b>A placa-mãe</b>, que roda o jogo</td><td>O <b>núcleo snes9x</b>, um motor que o app carrega enquanto funciona (pág. 6).</td></tr>
-      <tr><td><b>O cartucho</b>, com o jogo gravado</td><td>O <b>arquivo de ROM</b> na pasta <code>roms/</code> — e um catálogo que conhece nome, capa e estatísticas de cada um.</td></tr>
+      <tr><td><b>O cartucho</b>, com o jogo gravado</td><td>Um <b>arquivo .sixt</b> na pasta <code>roms/</code>, com o jogo, a caixa, a logo e o manual dentro. Uma ROM solta também serve.</td></tr>
       <tr><td><b>O slot e as chaves</b> Power/Reset/Eject</td><td><b>Botões desenhados</b> no painel — mas que obedecem às mesmas regras do hardware: ejetar só desligado!</td></tr>
       <tr><td><b>O controle</b> plugado na porta 1</td><td>O <b>gamepad USB/Bluetooth</b> (ou o teclado), traduzido para as “portas” do console imaginário.</td></tr>
       <tr><td><b>A memória de bateria</b> do cartucho, que guarda o save</td><td>Um arquivo <code>sram.srm</code> por jogo, gravado sozinho a cada ~10 segundos.</td></tr>
@@ -254,7 +254,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     </div>
 
     <div class="cols2" style="margin-top:20px;">
-      <div class="shot"><img src="assets/screenshot.jpg" alt="Jogo rodando no tubo CRT com painel"></div>
+      <div class="shot"><img src="assets/jogo.jpg" alt="Jogo rodando no tubo CRT com painel"></div>
       <div style="display:flex; flex-direction:column; justify-content:center;">
         <div class="shotcap" style="margin-top:0;">Fig. 1 — O jogo no “tubo” e o painel ao lado.</div>
         <p style="font-size:12.5px; margin-top:10px;">Tudo nesta foto é desenho — do reflexo do tubo ao
@@ -275,9 +275,9 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
 
     <div class="cols2" style="margin-top:18px; gap:26px; align-items:start;">
       <div class="fluxo">
-        <div class="etapa"><div class="n">1</div><div><b>O cartucho chega</b><p>Você copia o arquivo do jogo para a pasta <code>roms/</code>. Pode ser solto ou zipado — o app abre o zip em memória, sem descompactar.</p></div></div>
+        <div class="etapa"><div class="n">1</div><div><b>O cartucho chega</b><p>Você copia o arquivo do jogo para a pasta <code>roms/</code>. Pode ser um <code>.sixt</code> (o jogo com caixa, logo e manual num arquivo só), uma ROM solta ou um zip.</p></div></div>
         <div class="etapa"><div class="n">2</div><div><b>O app tira a impressão digital</b><p>Calcula dois <b>hashes</b> (CRC32 e SHA1) — números que identificam o conteúdo do arquivo. É a identidade do jogo, imune a renomeações.</p></div></div>
-        <div class="etapa"><div class="n">3</div><div><b>Ganha crachá e uniforme</b><p>Com o hash em mãos, o catálogo busca o nome oficial, ano e editora (DAT No-Intro ou tabela embutida), a capa em <code>assets/</code> e suas estatísticas de jogo.</p></div></div>
+        <div class="etapa"><div class="n">3</div><div><b>Ganha crachá e uniforme</b><p>Com o hash em mãos, o catálogo busca o nome oficial, ano e editora (DAT No-Intro ou tabela embutida), a capa (de dentro do <code>.sixt</code> ou de <code>assets/</code>) e suas estatísticas de jogo.</p></div></div>
         <div class="etapa"><div class="n">4</div><div><b>Entra na estante</b><p>O jogo aparece na lista, pronto para ser escolhido. Clicar nele “insere o cartucho” no slot.</p></div></div>
         <div class="etapa"><div class="n">5</div><div><b>POWER: o núcleo assume</b><p>Os bytes da ROM vão para o snes9x, que passa a gerar quadros de vídeo e som — o jogo “vivo” dentro do app.</p></div></div>
         <div class="etapa"><div class="n">6</div><div><b>Maquiagem de TV antiga</b><p>Cada quadro passa pelo filtro NTSC e pelo “tubo” curvo antes de aparecer; o som segue direto para as caixas. Seus saves são gravados por baixo, em silêncio.</p></div></div>
@@ -331,8 +331,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <div class="team">
         <span class="papel">CENOGRAFIA</span>
         <h3>platform</h3>
-        <p>O cenógrafo: desenha a TV de tubo, o gabinete, a estante e o livro de
-        anotações; toca os sons e lê mouse, teclado e controles.</p>
+        <p>O cenógrafo: desenha a TV de tubo, o gabinete, a estante e o caderno de anotações; toca os sons e lê mouse, teclado e controles.</p>
       </div>
       <div class="team">
         <span class="papel">TRADUÇÃO</span>
@@ -460,7 +459,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
           <tr><th style="width:44%;">Pasta</th><th>O que mora lá</th></tr>
           <tr><td><code>roms/</code></td><td>Seus jogos (a “gaveta de cartuchos”)</td></tr>
           <tr><td><code>core/</code></td><td>O núcleo snes9x baixado</td></tr>
-          <tr><td><code>assets/</code></td><td>Capas, logos, cartuchos e manuais, por jogo</td></tr>
+          <tr><td><code>assets/</code></td><td>Capas, logos, cartuchos e manuais das ROMs soltas</td></tr>
           <tr><td><code>saves/</code></td><td>Save de bateria, save states, cheats e tempo de jogo</td></tr>
           <tr><td><code>notes/</code></td><td>Anotações de texto e os prints de cada jogo</td></tr>
           <tr><td><code>config/</code></td><td>Preferências, catálogo da estante e caches de identificação</td></tr>
@@ -472,7 +471,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
           <span class="box-tag">ONDE FICA A PASTA-MÃE</span>
           <table class="t8" style="box-shadow:none; margin-top:4px;">
             <tr><th>Sistema</th><th>Endereço</th></tr>
-            <tr><td>macOS</td><td><code>Documentos/SixteeN</code></td></tr>
+            <tr><td>macOS</td><td><code>~/Library/Application Support/SixteeN</code></td></tr>
             <tr><td>Windows</td><td>junto do <code>sixteen.exe</code></td></tr>
             <tr><td>Linux</td><td><code>~/.local/share/SixteeN</code></td></tr>
           </table>
@@ -567,7 +566,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
 
     <div class="box dica" style="margin-top:20px;">
       <span class="box-tag">DETALHE DE ACURÁCIA</span>
-      <p style="margin-bottom:0;">O número que aparece no nameplate (“snes9x 1.63 fae2fea”) é a versão
+      <p style="margin-bottom:0;">O número que aparece no rodapé do painel, na tela inicial, (“snes9x 1.63 fae2fea”) é a versão
       que o próprio núcleo declara — os números finais são o código da “foto”
       (commit) do desenvolvimento. Por isso duas atualizações seguidas podem
       trazer o mesmo número: significa que o snes9x não mudou nesse meio-tempo.</p>
@@ -626,10 +625,10 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <div class="term"><b>OSD</b><p>“On-screen display”: aviso desenhado sobre a imagem, como a dica “segure Select+Start = menu” que surge na TV quando o jogo começa.</p></div>
       <div class="term"><b>Pixel</b><p>O pontinho que compõe imagens digitais. O jogo de SNES tem 256×224 deles — e nenhum a mais.</p></div>
       <div class="term"><b>PNG / JPG</b><p>Formatos de imagem. Suas capas, logos e cartuchos podem ser qualquer um dos dois.</p></div>
-      <div class="term"><b>Release</b><p>Uma versão pronta para baixar de um programa, empacotada e etiquetada (ex.: “versão 1.1.5”).</p></div>
+      <div class="term"><b>Release</b><p>Uma versão pronta para baixar de um programa, empacotada e etiquetada (ex.: “versão 3.0.1”).</p></div>
       <div class="term"><b>Renomeação atômica</b><p>Troca de arquivo que acontece de uma vez só, sem meio-estado — o segredo das atualizações à prova de queda de energia.</p></div>
       <div class="term"><b>ROM</b><p>O arquivo que contém o jogo — o “cartucho digital”. Formatos comuns: .sfc, .smc, .zip.</p></div>
-      <div class="term"><b>Run-ahead</b><p>Recurso que roda quadros com antecedência para reduzir o atraso entre apertar o botão e ver a reação.</p></div>
+      <div class="term"><b>Run-ahead</b><p>Truque de emuladores que roda quadros com antecedência para reduzir o atraso do botão. O SixteeN não usa hoje.</p></div>
       <div class="term"><b>Save state</b><p>Foto congelada do exato instante do jogo — que pode ser guardada e retomada. 10 slots por jogo.</p></div>
       <div class="term"><b>Scanline</b><p>A linha horizontal de imagem das TVs de tubo. Desenhadas de leve no app para dar textura de época.</p></div>
       <div class="term"><b>SDL</b><p>A caixa de ferramentas que o app usa para desenhar na tela, tocar som e ler mouse, teclado e controles.</p></div>
@@ -656,7 +655,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <tr><td><b>O cérebro</b></td><td><b>snes9x</b> (núcleo libretro) — baixado pela interface, não distribuído junto</td></tr>
       <tr><td><b>O maquiador</b></td><td><b>snes_ntsc</b> (blargg) — o filtro de sinal de TV antigo</td></tr>
       <tr><td><b>Licenças</b></td><td>App em MIT; filtro em LGPL; cheats do libretro-database em CC BY-SA — créditos em THIRD-PARTY-NOTICES.md</td></tr>
-      <tr><td><b>Pacotes</b></td><td>DMG (macOS), zip (Windows), AppImage (Linux) — gerados a cada release no GitHub</td></tr>
+      <tr><td><b>Pacotes</b></td><td>DMG (macOS), zip (Windows), AppImage e Flatpak (Linux) — gerados a cada release no GitHub</td></tr>
     </table>
 
     <div class="cols2" style="margin-top:22px;">
@@ -671,8 +670,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
         <span class="box-tag">UM ÚLTIMO SEGREDO</span>
         <p style="margin-bottom:0;">Na tela inicial, o famoso código Konami (<b>↑ ↑ ↓ ↓ ← → ← → B A</b>)
         abre o menu Dev, com um jogo de exemplo para testar o console
-        recém-instalado. Agora você já sabe o que ele faz — e por dentro,
-        que ele é só um download zipado com direito a pastas próprias.</p>
+        recém-instalado. Agora você já sabe o que ele faz.</p>
       </div>
     </div>
 

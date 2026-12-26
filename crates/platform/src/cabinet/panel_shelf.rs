@@ -215,6 +215,8 @@ pub(super) fn draw_shelf_panel(
         Some((id, iw, ih)) => {
             let lw = 240.0f32.min(wf);
             let lh = (lw * ih as f32 / iw.max(1) as f32).min(130.0);
+            // Logo alta: a largura encolhe junto, para não achatar.
+            let lw = lh * iw as f32 / ih.max(1) as f32;
             draw_image_absolute(
                 canvas,
                 images,

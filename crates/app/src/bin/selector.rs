@@ -61,6 +61,8 @@ fn main() -> Result<()> {
     let mut cab = plat
         .create_cabinet("SixteeN", 1280, 800, false)
         .map_err(|e| anyhow!(e.to_string()))?;
+    // A marca na TV, como no app.
+    sixteen_app::console_art::load_brand_images(&mut cab);
 
     // Headless self-check: the "Histórico" screen, dev/testing only.
     if let (true, Some(path)) = (debug_history, &shot) {
@@ -88,6 +90,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    // Na captura, o mouse de quem está na máquina não entra na cena.
+    if shot.is_some() {
+        plat.debug_set_pointer(Some((-1, -1)));
+    }
     let opts = ShelfOpts {
         order,
         max_frames,

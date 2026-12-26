@@ -29,6 +29,7 @@ pub mod genius;
 pub mod idle;
 pub mod imgutil;
 mod key_legend;
+pub mod logo;
 pub mod manual;
 pub mod migrar;
 pub mod night_pick;

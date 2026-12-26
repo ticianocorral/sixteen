@@ -4280,6 +4280,7 @@ enum ArtKind {
 /// reduzida para caber em `max` px.
 struct ArtJob {
     id: u64,
+    kind: ArtKind,
     dir: PathBuf,
     rom_path: String,
     max: u32,
@@ -4311,7 +4312,10 @@ impl ShelfArt {
                         // — a thread de UI só sobe a textura.
                         let img = find_local_art(&job.dir, &job.rom_path)
                             .and_then(|p| decode_art_cached(&p, job.max, &thumbs).ok())
-                            .map(|(w, h, rgba)| sixteen_platform::prepare_art(w, h, rgba));
+                            .map(|(w, h, rgba)| match job.kind {
+                                ArtKind::Logo => crate::logo::prepare(w, h, rgba),
+                                _ => sixteen_platform::prepare_art(w, h, rgba),
+                            });
                         if done.send((job.id, img)).is_err() {
                             break;
                         }
@@ -4342,6 +4346,7 @@ impl ShelfArt {
     fn send(&self, id: u64, kind: ArtKind, e: &CatalogEntry, max: u32) {
         let _ = self.tx.send(ArtJob {
             id,
+            kind,
             dir: self.dir(kind).to_path_buf(),
             rom_path: e.rom.path.clone(),
             max,

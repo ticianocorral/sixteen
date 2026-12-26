@@ -1722,13 +1722,16 @@ pub fn run_game(
     let cartridge_img = decode_panel_art(&spec.cartridge, "cartridge");
     let has_cartridge_art = cartridge_img.is_some();
     cab.set_panel(
-        logo_img.as_ref().map(|(w, h, d)| (*w, *h, d.as_slice())),
+        None,
         cartridge_img
             .as_ref()
             .map(|(w, h, d)| (*w, *h, d.as_slice())),
         &title,
         &commands,
     );
+    if let Some((w, h, d)) = logo_img {
+        cab.set_panel_logo(crate::logo::prepare(w, h, d));
+    }
     // Never inherited from whatever screen ran before (idle/shelf/settings
     // all turn it on) — see `Cabinet::show_close`'s own doc comment for why
     // gameplay doesn't get one.
@@ -1766,6 +1769,23 @@ pub fn run_game(
             cab.set_pause_note(&title, NOTE_SLOTS as usize);
             show_note_slot(cab, &spec.notes_dir, &title, note_slot, &notes_meta);
             show_text_slot(cab, &spec.notes_dir, &title, text_slot, &notes_meta);
+            // O print guardado faz de quadro do jogo: sem um quadro, o
+            // caderno sairia sozinho, sem a TV e o painel em volta.
+            let print = note_slot_path(&spec.notes_dir, &title, note_slot);
+            if let Ok(img) = crate::imgutil::open_limited(&print, 1024) {
+                let img = img.to_rgba8();
+                let px: Vec<u8> = img.pixels().flat_map(|p| [p[2], p[1], p[0], 0]).collect();
+                let fref = FrameRef {
+                    width: img.width(),
+                    height: img.height(),
+                    pitch: img.width() as usize * 4,
+                    format: PlatFormat::Xrgb8888,
+                    pixels: &px,
+                };
+                cab.set_powered(true);
+                cab.capture_bmp(&fref, 4.0 / 3.0, path)
+                    .map_err(|e| anyhow!(e.to_string()))?;
+            }
             cab.capture_pause_bmp(path)
                 .map_err(|e| anyhow!(e.to_string()))?;
             log::info!("wrote {} (pause book preview)", path.display());

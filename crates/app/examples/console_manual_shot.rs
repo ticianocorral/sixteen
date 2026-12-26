@@ -23,7 +23,7 @@ fn main() -> anyhow::Result<()> {
         true,
         &out.join("inicial.bmp"),
     )?;
-    for page in [1, 3] {
+    for page in [1, 3, 7] {
         idle::capture_console_manual_preview(
             &mut cab,
             page,

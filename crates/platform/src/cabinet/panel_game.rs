@@ -1,5 +1,6 @@
 //! O painel lateral durante o jogo, de cima para baixo: a logo, os
-//! comandos, as notas fixadas, o console e o visor da sessão. Com notas e
+//! comandos, as notas fixadas, o console e a faixa do pé (a sessão à
+//! esquerda, os cheats à direita). Com notas e
 //! pouca altura, os comandos viram 4 blocos (board "DeckGame"). 16 entre
 //! os blocos; o console e o visor ficam sempre encostados no pé.
 
@@ -10,8 +11,6 @@ use super::*;
 
 const GAP: f32 = 16.0;
 const LCD_H: f32 = 44.0;
-/// A linha dos cheats ligados.
-const CHEATS_H: f32 = 22.0;
 const PAD: i32 = 20;
 const ICON_INK: (u8, u8, u8) = (189, 183, 174);
 
@@ -283,10 +282,7 @@ pub(super) fn draw_game_column(
     let mut buttons = Vec::new();
     let lcd_top = (rect.bottom() - pad) as f32 - LCD_H;
     let console = console_rect(rect);
-    // A linha dos cheats usa a folga que o console tem acima do cartucho em
-    // pé (25 de 280 da largura).
-    let cheats_top = console.y() as f32 + wf * 25.0 / 280.0 - 8.0 - CHEATS_H;
-    let limit = cheats_top.min(console.y() as f32) - GAP;
+    let limit = console.y() as f32 - GAP;
 
     // 2. Comandos.
     let commands: Vec<&(PanelButton, String)> = panel
@@ -536,57 +532,6 @@ pub(super) fn draw_game_column(
         }
     }
 
-    // Os cheats valendo agora, logo acima do console: a luz verde, quantos e
-    // quais; apagada, "nenhum".
-    if cy <= cheats_top {
-        let on: Vec<&str> = panel
-            .cheats
-            .iter()
-            .filter(|(_, on)| *on)
-            .map(|(name, _)| name.as_str())
-            .collect();
-        let mid = cheats_top + CHEATS_H / 2.0;
-        let lit = !on.is_empty();
-        if lit {
-            round_rect(
-                canvas,
-                xf + 1.0,
-                mid - 7.0,
-                14.0,
-                14.0,
-                7.0,
-                (61, 220, 90, 60),
-            );
-        }
-        let led = if lit {
-            (61, 220, 90, 255)
-        } else {
-            (62, 58, 53, 255)
-        };
-        round_rect(canvas, xf + 4.0, mid - 4.0, 8.0, 8.0, 4.0, led);
-        let label = match on.len() {
-            0 => match &panel.cheat_hint {
-                Some(hint) => ellipsize(Ui::new(13.0, TEXT), hint, wf - 22.0),
-                None => tr!("No cheats on", "Nenhum cheat ligado").to_string(),
-            },
-            1 => tr!("1 cheat on", "1 cheat ligado").to_string(),
-            n => tr!(format!("{n} cheats on"), format!("{n} cheats ligados")),
-        };
-        let st = if lit {
-            Ui::new(13.0, TEXT).semi()
-        } else {
-            Ui::new(13.0, (154, 148, 139))
-        };
-        let tx = xf + 22.0;
-        let lw = font.text_mid(canvas, tx, mid, st, &label);
-        if lit {
-            let names = Ui::new(12.0, (154, 148, 139));
-            let nx = tx + lw + 10.0;
-            let l = ellipsize(names, &on.join(", "), xf + wf - nx);
-            font.text_mid(canvas, nx, mid, names, &l);
-        }
-    }
-
     // 4. O console, sempre no mesmo lugar: encostado no visor da sessão.
     let (t, ejecting) = panel.cartridge_motion.unwrap_or((1.0, false));
     buttons.extend(draw_console_face(
@@ -601,31 +546,31 @@ pub(super) fn draw_game_column(
         tr!("EJECT", "EJETAR"),
     ));
 
-    // 5. O visor da sessão: poço escuro, "SESSION" e o tempo em lilás.
+    // 5. A faixa do pé. À esquerda, o visor da sessão: poço escuro com
+    // "SESSION" em cima do tempo em lilás, na largura de "0:00:00" para não
+    // mudar de tamanho quando passa de uma hora.
     let secs = session.as_secs();
     let stamp = if secs >= 3600 {
         format!("{}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60)
     } else {
         format!("{:02}:{:02}", secs / 60, secs % 60)
     };
-    round_rect(canvas, xf, lcd_top + 1.0, wf, LCD_H, 8.0, (46, 43, 39, 255));
-    round_rect(canvas, xf, lcd_top, wf, LCD_H, 8.0, (12, 11, 10, 255));
+    let cap = Ui::new(9.0, (138, 133, 126)).semi().track(0.16);
+    let cap_text = tr!("SESSION", "SESSÃO").to_uppercase();
+    let digits = Ui::new(22.0, (182, 169, 238)).lcd();
+    let sw = measure(digits, "0:00:00")
+        .max(measure(digits, &stamp))
+        .max(measure(cap, &cap_text))
+        + 24.0;
+    round_rect(canvas, xf, lcd_top + 1.0, sw, LCD_H, 8.0, (46, 43, 39, 255));
+    round_rect(canvas, xf, lcd_top, sw, LCD_H, 8.0, (12, 11, 10, 255));
     for (k, a) in [(0.0, 200u8), (1.0, 120), (2.0, 60), (3.0, 25)] {
         canvas.set_draw_color(Color::RGBA(0, 0, 0, a));
-        let _ = canvas.fill_rect(Rect::new(x + 6, (lcd_top + k) as i32, w as u32 - 12, 1));
+        let _ = canvas.fill_rect(Rect::new(x + 6, (lcd_top + k) as i32, sw as u32 - 12, 1));
     }
-    let mid = lcd_top + LCD_H / 2.0;
-    let cap = Ui::new(11.0, (138, 133, 126)).semi().track(0.16);
-    font.text_mid(
-        canvas,
-        xf + 14.0,
-        mid,
-        cap,
-        &tr!("SESSION", "SESSÃO").to_uppercase(),
-    );
-    let digits = Ui::new(28.0, (182, 169, 238)).lcd();
-    let dw = measure(digits, &stamp);
-    let dx = xf + wf - 14.0 - dw;
+    let dx = xf + 12.0;
+    font.text_mid(canvas, dx, lcd_top + 12.0, cap, &cap_text);
+    let mid = lcd_top + 29.0;
     // o brilho do fósforo (text-shadow 0 0 8px)
     for (ox, oy, a) in [
         (-1.5, 0.0, 60u8),
@@ -637,7 +582,79 @@ pub(super) fn draw_game_column(
     }
     font.text_mid(canvas, dx, mid, digits, &stamp);
 
+    draw_cheats(canvas, font, panel, xf + sw + 14.0, xf + wf, lcd_top);
+
     buttons
+}
+
+/// Os cheats valendo agora, encostados à direita da faixa do pé: a luz
+/// verde e quantos (sem os nomes, que não cabem quando são muitos);
+/// apagada, a dica de como ligar ou "nenhum".
+fn draw_cheats(
+    canvas: &mut WindowCanvas,
+    font: &mut Fonts,
+    panel: &PanelInfo,
+    left: f32,
+    right: f32,
+    top: f32,
+) {
+    const LED_W: f32 = 18.0;
+    let on = panel.cheats.iter().filter(|(_, on)| *on).count();
+    let lit = on > 0;
+    let quiet = Ui::new(12.0, (154, 148, 139));
+    let room = (right - left - LED_W).max(1.0);
+    let (first, second) = match on {
+        0 => {
+            let text = match &panel.cheat_hint {
+                Some(hint) => hint.clone(),
+                None => tr!("No cheats on", "Nenhum cheat ligado").to_string(),
+            };
+            let mut lines = wrap(quiet, &text, room).into_iter();
+            let first = lines.next().unwrap_or_default();
+            let rest = lines.collect::<Vec<_>>().join(" ");
+            (first, rest)
+        }
+        1 => (
+            tr!("1 cheat on", "1 cheat ligado").to_string(),
+            String::new(),
+        ),
+        n => (
+            tr!(format!("{n} cheats on"), format!("{n} cheats ligados")),
+            String::new(),
+        ),
+    };
+    let st = if lit {
+        Ui::new(13.0, TEXT).semi()
+    } else {
+        quiet
+    };
+    let first = ellipsize(st, &first, room);
+    let mid = top + if second.is_empty() { LCD_H / 2.0 } else { 14.0 };
+    let tx = right - measure(st, &first);
+    let led_x = tx - LED_W + 4.0;
+    if lit {
+        round_rect(
+            canvas,
+            led_x - 3.0,
+            mid - 7.0,
+            14.0,
+            14.0,
+            7.0,
+            (61, 220, 90, 60),
+        );
+    }
+    let led = if lit {
+        (61, 220, 90, 255)
+    } else {
+        (62, 58, 53, 255)
+    };
+    round_rect(canvas, led_x, mid - 4.0, 8.0, 8.0, 4.0, led);
+    font.text_mid(canvas, tx, mid, st, &first);
+    if !second.is_empty() {
+        let second = ellipsize(quiet, &second, right - left);
+        let sx = right - measure(quiet, &second);
+        font.text_mid(canvas, sx, top + 31.0, quiet, &second);
+    }
 }
 
 /// A tecla do controle num rótulo (o "A" do Game Shelf, o "START" das
