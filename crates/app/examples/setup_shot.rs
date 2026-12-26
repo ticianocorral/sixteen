@@ -1,7 +1,6 @@
 //! Headless shot of the first-run setup screen (missing core + missing
 //! DAT) — dev/preview only: `cargo run --example setup_shot -- out.bmp`.
-//! Also draws the nameplate's green "tem update" dots (app + core) so both
-//! new visuals can be eyeballed in one image.
+//! Used by the printed manuals (packaging/manual-console and docs/pdf).
 
 use sixteen_app::idle;
 
@@ -13,8 +12,13 @@ fn main() -> anyhow::Result<()> {
     let mut cab = plat
         .create_cabinet("SixteeN", 1280, 800, false)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    cab.set_nameplate("SixteeN v0.14.0\nsnes9x 1.63 TaC2rea");
-    cab.set_nameplate_updates(true, true);
+    sixteen_app::console_art::load_brand_images(&mut cab);
+    cab.set_nameplate(concat!(
+        "SixteeN v",
+        env!("CARGO_PKG_VERSION"),
+        "\nsnes9x 1.63 fae2fea"
+    ));
+    cab.set_nameplate_updates(false, false);
     idle::capture_preview(
         &mut cab,
         idle::RESTING_STATIC,

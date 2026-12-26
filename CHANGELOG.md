@@ -16,6 +16,9 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 - O aviso dos cheats ligados saiu de cima do console e foi para a faixa de
   baixo do painel, à direita, só com a quantidade, sem os nomes; o visor da
   sessão ficou menor, à esquerda.
+- Manual do console refeito com o visual da 3.0, em português e inglês, com o
+  Cheat Genius, o mau contato e o formato `.sixt`. Os manuais em PDF do
+  repositório também foram atualizados.
 
 ### Corrigido
 

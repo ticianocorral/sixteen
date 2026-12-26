@@ -132,7 +132,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     <div style="margin-top:66px; text-align:center;">
       <div style="display:inline-block;">
         <div class="cart" style="margin:0 auto;">
-          <div class="label">SNES<br>SIXTEEN</div>
+          <div class="label">SIXTEEN</div>
           <div class="grip"></div>
         </div>
         <div class="slot" style="margin:8px auto 0 -8px;"></div>
@@ -140,7 +140,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     </div>
 
     <div style="text-align:center; margin-top:52px;">
-      <h1 class="pixel" style="font-size:34px; color:var(--roxo); text-shadow:4px 4px 0 var(--tinta); line-height:1.55;">SNES<br>SIXTEEN</h1>
+      <h1 class="pixel" style="font-size:34px; color:var(--roxo); text-shadow:4px 4px 0 var(--tinta); line-height:1.55;">SIXTEEN</h1>
       <div style="margin:26px auto 0; width:420px; border-top:3px solid var(--tinta); border-bottom:3px solid var(--tinta); padding:10px 0;">
         <div class="mono up" style="font-size:12px; letter-spacing:.3em;">Manual do jogador</div>
       </div>
@@ -168,7 +168,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       </div>
       <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-top:24px;">
         <div class="mono" style="font-size:9.5px; color:var(--tinta-fraca); line-height:1.7;">
-          Edição 1.1 · 2026<br>Projeto pessoal, sem fins comerciais
+          Edição 3.0.1 · 2026<br>Projeto pessoal, sem fins comerciais
         </div>
         <div class="mono" style="font-size:9.5px; color:var(--tinta-fraca); text-align:right; line-height:1.7;">
           Antes de ligar, leia a página 2.<br>Sim, a gente sabe que você não ia ler.
@@ -200,7 +200,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <div class="box">
         <span class="box-tag">VEM NA CAIXA</span>
         <p style="margin-bottom:8px;">✔ Um console completo na tela — nada para instalar além do app.</p>
-        <p style="margin-bottom:8px;">✔ A estante, os saves, o livro de anotações e os cheats.</p>
+        <p style="margin-bottom:8px;">✔ A estante, os saves, o caderno de anotações e os cheats.</p>
         <p>✔ Um botão secreto. (Todo console que se preza tem um.)</p>
       </div>
       <div class="box atencao">
@@ -215,9 +215,9 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     <div style="margin-top:24px;">
       <table class="t8">
         <tr><th style="width:34%;">Você vai precisar de</th><th>Detalhes</th></tr>
-        <tr><td><b>Um computador</b></td><td>macOS, Windows ou Linux. Quanto mais novo, melhor o run-ahead (pág. 9).</td></tr>
+        <tr><td><b>Um computador</b></td><td>macOS 12+ (Apple Silicon), Windows 10+ ou Linux (Steam Deck incluso).</td></tr>
         <tr><td><b>Mouse ou controle</b></td><td>Controle USB ou Bluetooth de estilo moderno (Xbox/PS/Switch genérico). Até 2 jogadores.</td></tr>
-        <tr><td><b>Suas ROMs</b></td><td>Arquivos <code>.sfc</code>, <code>.smc</code> ou <code>.zip</code> dos jogos que você quer jogar.</td></tr>
+        <tr><td><b>Suas ROMs</b></td><td>Arquivos <code>.sixt</code>, <code>.sfc</code>, <code>.smc</code> ou <code>.zip</code> dos jogos que você quer jogar.</td></tr>
         <tr><td><b>Internet (só no começo)</b></td><td>Para o app baixar o núcleo e o catálogo de nomes. Depois disso, joga offline.</td></tr>
       </table>
     </div>
@@ -254,7 +254,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
           <li><span>Baixe o arquivo <b>.dmg</b> da aba Releases</span></li>
           <li><span>Abra o DMG com dois cliques</span></li>
           <li><span>Arraste o <b>SixteeN</b> para a pasta Aplicativos</span></li>
-          <li><span>Pronto. Abra pelos Aplicativos</span></li>
+          <li><span>Abra. Se o macOS barrar: Ajustes &gt; Privacidade e Segurança &gt; <b>Abrir Mesmo Assim</b></span></li>
         </ul>
       </div>
       <div class="box" style="padding:14px;">
@@ -282,7 +282,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       onde vivem jogos, saves e configurações:</p>
       <table class="t8" style="margin-top:12px; box-shadow:none;">
         <tr><th style="width:22%;">Sistema</th><th>Pasta criada</th></tr>
-        <tr><td><b>macOS</b></td><td><code>Documentos/SixteeN</code></td></tr>
+        <tr><td><b>macOS</b></td><td><code>~/Library/Application Support/SixteeN</code></td></tr>
         <tr><td><b>Windows</b></td><td>a mesma pasta do <code>sixteen.exe</code></td></tr>
         <tr><td><b>Linux</b></td><td><code>~/.local/share/SixteeN</code></td></tr>
       </table>
@@ -308,16 +308,16 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     <div class="cols2" style="margin-top:18px; gap:24px;">
       <div>
         <ul class="steps">
-          <li><b>Abra o app</b><span>Ele cria as pastas sozinho e liga a TV: estática no ar, selo CH 3 no canto. Como em todo console novo, ainda não há cartucho.</span></li>
-          <li><b>Receba as boas-vindas</b><span>A TV mostra a tela “bem-vindo ao sixteen”, com os dois downloads do lado. Ninguém precisa adivinhar nada.</span></li>
+          <li><b>Abra o app</b><span>Ele cria as pastas sozinho e liga a TV. Como em todo console novo, ainda não há cartucho.</span></li>
+          <li><b>Receba as boas-vindas</b><span>A TV mostra a tela “bem-vindo ao sixteen”, com os dois downloads na tela. Ninguém precisa adivinhar nada.</span></li>
           <li><b>Baixe o núcleo snes9x</b><span>É o “cérebro” que roda os jogos. <b>Obrigatório.</b> O app baixa e instala sozinho; o botão vira “instalado” em verde.</span></li>
           <li><b>Baixe o nointro.dat (opcional)</b><span>Um catálogo que batiza os jogos com nome, ano e editora oficiais. Recomendado — deixa a estante bonita.</span></li>
-          <li><b>Clique em “continuar”</b><span>Fim do setup. Da próxima vez o app liga direto, sem cerimônia.</span></li>
+          <li><b>Clique em “bora jogar”</b><span>Fim do setup. Da próxima vez o app liga direto, sem cerimônia.</span></li>
         </ul>
       </div>
       <div>
-        <div class="shot"><img src="assets/inicial.jpg" alt="Tela de boas-vindas do SixteeN"></div>
-        <div class="shotcap">Fig. 1 — A tela de boas-vindas: os dois downloads lado a lado na TV.</div>
+        <div class="shot"><img src="assets/boas-vindas.jpg" alt="Tela de boas-vindas do SixteeN"></div>
+        <div class="shotcap">Fig. 1 — A tela de boas-vindas: os dois downloads na TV.</div>
         <div class="box atencao" style="margin-top:18px;">
           <span class="box-tag">SEM INTERNET?</span>
           <p style="margin-bottom:0;">Dá para instalar depois: o download do núcleo também fica em
@@ -355,9 +355,9 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     <div class="cols2" style="margin-top:18px; gap:24px;">
       <div>
         <ul class="steps">
-          <li><b>Abra a pasta do console</b><span>No macOS: <code>Documentos/SixteeN</code>. No Windows, a pasta do exe. No Linux, <code>~/.local/share/SixteeN</code>.</span></li>
+          <li><b>Abra a pasta do console</b><span>No macOS, no Finder: Ir &gt; Ir para a Pasta… e cole <code>~/Library/Application Support/SixteeN</code>. No Windows, a pasta do exe. No Linux, <code>~/.local/share/SixteeN</code>.</span></li>
           <li><b>Entre em <code>roms/</code></b><span>É a “gaveta de cartuchos”. Pode criar subpastas para organizar (por ano, gênero…), o app acha tudo.</span></li>
-          <li><b>Copie suas ROMs para lá</b><span>Formatos: <code>.sfc</code> <code>.smc</code> <code>.fig</code> <code>.swc</code> <code>.bin</code> e <code>.zip</code> (zipado funciona — não precisa descompactar).</span></li>
+          <li><b>Copie seus jogos para lá</b><span>O melhor é o <code>.sixt</code>: um arquivo com o jogo, a caixa, a logo e o manual. ROMs soltas também servem: <code>.sfc</code> <code>.smc</code> <code>.zip</code>.</span></li>
           <li><b>Clique em “atualizar” na estante</b><span>Os jogos aparecem na hora, em ordem alfabética, prontos para jogar.</span></li>
         </ul>
         <div class="box dica" style="margin-top:14px;">
@@ -369,9 +369,9 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       </div>
       <div>
         <div class="shot"><img src="assets/estante.jpg" alt="Estante de jogos do SixteeN"></div>
-        <div class="shotcap">Fig. 2 — A estante: capas, busca, favoritos e recentes.</div>
+        <div class="shotcap">Fig. 2 — A estante de madeira. Há mais quatro móveis em Configurações &gt; estante.</div>
         <table class="t8" style="margin-top:16px;">
-          <tr><th>Deixe bonito (opcional)</th><th>Pasta</th></tr>
+          <tr><th>Deixe bonito (opcional)</th><th>Pasta (ROM solta)</th></tr>
           <tr><td>Capa na estante</td><td><code>assets/cover/</code></td></tr>
           <tr><td>Logo no painel</td><td><code>assets/logo/</code></td></tr>
           <tr><td>Cartucho no slot</td><td><code>assets/cartridge/</code></td></tr>
@@ -388,9 +388,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
 
     <div class="box dica" style="margin-top:20px;">
       <span class="box-tag">SEM CAPA NENHUMA? SEM PROBLEMA</span>
-      <p style="margin-bottom:0;">Sem arte, a estante vira uma lista numerada estilo multicart — e joga
-      igual. Capa, logo, cartucho e contracapa são enfeite: o console funciona
-      100% sem eles. Comece jogando; deixe bonito depois.</p>
+      <p style="margin-bottom:0;">Sem arte, o jogo vira um cartucho cinza com etiqueta escrita à mão — e joga igual. Quando tiver as artes, escolha o jogo na estante e aperte <b>“Criar .sixt”</b>: o app junta tudo num arquivo só.</p>
     </div>
   </div>
   <div class="botbar"><span>SixteeN · Manual do jogador</span><span>Cartuchos</span></div>
@@ -403,8 +401,8 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     <div><span class="sec-num">05</span><span class="sec-title">CONHEÇA SEU CONSOLE</span></div>
     <div class="sec-sub">Anatomia do aparelho</div>
 
-    <div class="shot" style="margin-top:18px;"><img src="assets/screenshot.jpg" alt="Jogo rodando na TV de tubo com o painel lateral"></div>
-    <div class="shotcap">Fig. 3 — O aparelho completo: TV de tubo à esquerda, painel de comando à direita.</div>
+    <div class="shot" style="margin-top:18px;"><img src="assets/jogo.jpg" alt="Jogo rodando na TV de tubo com o painel lateral"></div>
+    <div class="shotcap">Fig. 3 — O aparelho completo: a TV de tubo e o painel com logo, comandos, notas fixadas e console.</div>
 
     <div style="margin-top:20px;" class="cols2">
       <table class="t8">
@@ -418,15 +416,14 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <div>
         <table class="t8">
           <tr><th style="width:56px;">Peça</th><th>Para que serve</th></tr>
-          <tr><td><b>Nomeplate</b></td><td>O “adesivo” do queixo: versão do app e do núcleo.</td></tr>
-          <tr><td><b>Setas verdes</b></td><td>Acendem quando há atualização do app ou do núcleo. Clique nelas (pág. 9).</td></tr>
-          <tr><td><b>Comandos</b></td><td>Lista no painel com Anotações, Cheats, Printscreen, Salvar e Carregar.</td></tr>
-          <tr><td><b>Sessão</b></td><td>Cronômetro que conta só o tempo com o console ligado.</td></tr>
+          <tr><td><b>Notas fixadas</b></td><td>O print e a anotação que você fixou. As setas passam para os próximos.</td></tr>
+          <tr><td><b>Setas verdes</b></td><td>Acendem no queixo da TV quando há atualização do app ou do núcleo (pág. 9).</td></tr>
+          <tr><td><b>Comandos</b></td><td>Os quatro botões do painel: Notas, Print, Salvar e Carregar.</td></tr>
+          <tr><td><b>Sessão</b></td><td>No rodapé: o tempo com o console ligado e, ao lado, quantos cheats estão ligados.</td></tr>
         </table>
         <div class="box" style="margin-top:16px;">
           <span class="box-tag">SEM BARRA DE TÍTULO</span>
-          <p style="margin-bottom:0;">O <b>X</b> fecha e o <b>–</b> minimiza ficam no canto da própria TV.
-          O app abre em tela cheia; para sair dela, Configurações &gt; vídeo.</p>
+          <p style="margin-bottom:0;">Fechar, minimizar e maximizar ficam no canto da própria TV. O app abre em tela cheia; para sair dela, Configurações &gt; imagem e som.</p>
         </div>
       </div>
     </div>
@@ -444,9 +441,9 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     <div class="cols2" style="margin-top:18px; gap:24px;">
       <div>
         <ul class="steps">
-          <li><b>“Estante de games”</b><span>Na tela inicial, clique no botão do slot (ou aperte A no controle). A estante desliza para fora da TV.</span></li>
+          <li><b>“Estante de games”</b><span>Na tela inicial, clique no botão roxo do painel (ou aperte A no controle). A estante abre dentro da TV.</span></li>
           <li><b>Escolha o cartucho</b><span>Clique no jogo: o cartucho desce e assenta no slot. O console continua desligado — estática fraca na TV.</span></li>
-          <li><b>POWER!</b><span>A chave acende, a neve sobe, o selo CH 3 pisca… e o jogo toma a tela. Este é o bom momento.</span></li>
+          <li><b>POWER!</b><span>A chave sobe, a luz vermelha acende… e o jogo toma a tela. Este é o bom momento.</span></li>
           <li><b>Jogue</b><span>Mouse não — agora é controle (ou teclado, pág. 8). O cronômetro “sessão” só corre agora.</span></li>
           <li><b>POWER de novo (pausa esperta)</b><span>Desligar congela o jogo na memória: religar retoma <b>exatamente</b> do mesmo ponto.</span></li>
           <li><b>EJETAR (desligado!)</b><span>O cartucho sobe, a estática volta e você está na tela inicial, pronto para o próximo jogo.</span></li>
@@ -466,7 +463,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
           <span class="box-tag">ATENÇÃO, JOGADOR ANSIOSO</span>
           <p style="margin-bottom:0;"><b>Ejetar com o console ligado não faz nada</b> — a trava é proposital,
           para ninguém perder progresso no calor da partida. Desligue (POWER) e
-          eijeje em seguida.</p>
+          ejete em seguida.</p>
         </div>
         <div class="box dica" style="margin-top:18px;">
           <span class="box-tag">FECHOU O APP SEM QUERER?</span>
@@ -489,36 +486,7 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
 
     <div class="cols2" style="margin-top:16px; gap:26px; align-items:start;">
       <div>
-        <svg viewBox="0 0 340 210" width="100%" style="border:3px solid var(--tinta); background:var(--papel-alt); box-shadow:5px 5px 0 var(--tinta); display:block;">
-          <!-- corpo -->
-          <rect x="30" y="55" width="280" height="100" rx="50" fill="#4a3f8f" stroke="#211d18" stroke-width="3"/>
-          <rect x="55" y="45" width="100" height="120" rx="46" fill="#4a3f8f" stroke="#211d18" stroke-width="3"/>
-          <rect x="185" y="45" width="100" height="120" rx="46" fill="#4a3f8f" stroke="#211d18" stroke-width="3"/>
-          <!-- dpad -->
-          <rect x="84" y="70" width="26" height="70" rx="4" fill="#211d18"/>
-          <rect x="62" y="92" width="70" height="26" rx="4" fill="#211d18"/>
-          <!-- select/start -->
-          <rect x="148" y="84" width="20" height="10" rx="5" fill="#211d18" transform="rotate(-18 158 89)"/>
-          <rect x="172" y="84" width="20" height="10" rx="5" fill="#211d18" transform="rotate(18 182 89)"/>
-          <!-- botões -->
-          <circle cx="243" cy="66" r="13" fill="#2e5b8f" stroke="#211d18" stroke-width="2.5"/>
-          <circle cx="266" cy="88" r="13" fill="#b3382e" stroke="#211d18" stroke-width="2.5"/>
-          <circle cx="220" cy="88" r="13" fill="#d9a522" stroke="#211d18" stroke-width="2.5"/>
-          <circle cx="243" cy="110" r="13" fill="#2e6b3f" stroke="#211d18" stroke-width="2.5"/>
-          <text x="243" y="71" text-anchor="middle" class="pad-key">X</text>
-          <text x="266" y="93" text-anchor="middle" class="pad-key">A</text>
-          <text x="220" y="93" text-anchor="middle" class="pad-key">Y</text>
-          <text x="243" y="115" text-anchor="middle" class="pad-key">B</text>
-          <!-- ombros -->
-          <rect x="60" y="34" width="52" height="12" rx="6" fill="#211d18"/>
-          <rect x="188" y="34" width="52" height="12" rx="6" fill="#211d18"/>
-          <text x="86" y="30" text-anchor="middle" class="pad-label">L</text>
-          <text x="214" y="30" text-anchor="middle" class="pad-label">R</text>
-          <!-- legendas (fora do corpo, sobre o fundo claro) -->
-          <text x="90" y="182" text-anchor="middle" class="pad-label">direcional</text>
-          <text x="170" y="182" text-anchor="middle" class="pad-label">select/start</text>
-          <text x="262" y="182" text-anchor="middle" class="pad-label">botões de ação</text>
-        </svg>
+        <div class="shot"><img src="assets/controles.jpg" alt="Tela de controles do SixteeN, com o controle desenhado na TV"></div>
         <div class="shotcap">O controle no estilo moderno: direcional, L/R, Select/Start e os quatro botões.</div>
         <table class="t8" style="margin-top:14px;">
           <tr><th>Botão do controle</th><th>Faz no SNES</th></tr>
@@ -570,37 +538,35 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
     <div class="cols2" style="margin-top:18px; gap:24px;">
       <div>
         <div class="box">
-          <span class="box-tag">LIVRO DE ANOTAÇÕES</span>
-          <p style="margin-bottom:6px;">O comando <b>“Anotações”</b> pausa o jogo e abre um livro de duas
-          páginas: <b>15 slots de texto</b> (dicas, senhas de fase) e <b>15 slots de prints</b>
-          da tela. O que você <b>fixar</b> aparece no painel enquanto joga.</p>
-          <p style="margin-bottom:0;">Capturar um print: <b>Printscreen</b> nos comandos, escolha o slot,
+          <span class="box-tag">CADERNO DE ANOTAÇÕES</span>
+          <p style="margin-bottom:6px;">O comando <b>“Notas”</b> pausa o jogo e abre um caderno dentro da TV: <b>15 anotações</b> (até 120 letras cada) e <b>15 prints</b> da tela. O que você <b>fixar</b> aparece no painel; fixe quantos quiser.</p>
+          <p style="margin-bottom:0;">Capturar um print: <b>Print</b> nos comandos, escolha o slot,
           dê um nome (opcional) e pronto.</p>
         </div>
         <div class="box" style="margin-top:16px;">
-          <span class="box-tag">CHEATS</span>
-          <p style="margin-bottom:0;">Se o jogo tem códigos conhecidos, o comando <b>“Cheats”</b> abre a
-          lista pronta: clique para ligar/desligar na hora. Use a busca e os filtros
-          Todos/Ligados/Desligados. Nada para baixar — o banco já vem no app.</p>
+          <span class="box-tag">CHEAT GENIUS</span>
+          <p style="margin-bottom:0;">Ao apertar <b>POWER</b> ou <b>RESET</b>, a lista de códigos do jogo aparece antes dele: <b>A</b> liga o código, <b>Start</b> joga, <b>Y</b> digita um seu. Uma luz abaixo do console conta os ligados. Não quer a tela? Desligue em Configurações &gt; jogo.</p>
         </div>
       </div>
       <div>
         <div class="box">
           <span class="box-tag">SETAS VERDES = UPDATE</span>
-          <p style="margin-bottom:0;">Na tela inicial, setas verdes no nameplate avisam de atualização
+          <p style="margin-bottom:0;">Na tela inicial, setas verdes no queixo da TV avisam de atualização
           do <b>app</b> e do <b>núcleo</b>. Clique, leia as novidades, confirme — o app
-          baixa, instala e pede para reiniciar. Sem janela no meio do jogo, nunca.</p>
+          baixa, instala e pede para reiniciar. Sem janela no meio do jogo, nunca. (No Windows, baixe o pacote novo no GitHub.)</p>
         </div>
         <div class="box segredo" style="margin-top:16px;">
           <span class="box-tag">CÓDIGO SECRETO DETECTADO</span>
           <p style="margin-bottom:8px;">Na <b>tela inicial</b>, digite com o teclado (ou o direcional do controle):</p>
-          <p class="pixel" style="font-size:11px; color:var(--roxo); letter-spacing:2px; margin-bottom:8px;">&#8593; &#8593; &#8595; &#8595; &#8592; &#8594; &#8592; &#8594; B A</p>
+          <p style="font:700 17px Menlo,monospace; color:var(--roxo); letter-spacing:1px; margin-bottom:8px;">&#8593; &#8593; &#8595; &#8595; &#8592; &#8594; &#8592; &#8594; B A</p>
           <p style="margin-bottom:0;">Um botão <b>“Dev”</b> aparece — com um jogo de exemplo, para testar o
           console numa instalação recém-nascida. Vale só até fechar o app.
           Conte para todo mundo, estamos orgulhosos.</p>
         </div>
       </div>
     </div>
+    <div class="shot" style="margin-top:24px; width:520px;"><img src="assets/notas.jpg" alt="O caderno de anotações aberto dentro da TV"></div>
+    <div class="shotcap">Fig. 4 — O caderno abre dentro da TV; o que você fixa vai para o painel.</div>
   </div>
   <div class="botbar"><span>SixteeN · Manual do jogador</span><span>Recursos</span></div>
 </div>
@@ -617,9 +583,9 @@ table.t8 tr:nth-child(even) td{ background:var(--papel-alt); }
       <tr><td>“Para jogar é necessário baixar o núcleo snes9x”</td><td>Clique no botão de baixar na tela inicial (ou Configurações &gt; sistema).</td></tr>
       <tr><td>“nenhuma rom encontrada”</td><td>A pasta <code>roms/</code> está vazia — copie suas ROMs para lá e clique em “atualizar” na estante.</td></tr>
       <tr><td>EJETAR não faz nada</td><td>O console está ligado. Desligue com POWER — a trava é proposital.</td></tr>
-      <tr><td>Jogo sem capa na estante</td><td>O arquivo de arte precisa ter o mesmo nome da ROM (sem extensão) e estar na pasta certa de <code>assets/</code>.</td></tr>
+      <tr><td>Jogo sem capa na estante</td><td>O arquivo de arte precisa ter o mesmo nome da ROM (sem extensão) e estar na pasta certa de <code>assets/</code>. Ou use um <code>.sixt</code>.</td></tr>
       <tr><td>Atualizou, mas o app não mudou</td><td>Feche e abra: o pacote pendente é aplicado na abertura.</td></tr>
-      <tr><td>Jogo instável / “pesado”</td><td>Configurações &gt; jogo &gt; Run-ahead: reduza para 1 ou 0.</td></tr>
+      <tr><td>Tela cheia de lixo ao ligar</td><td>É o mau contato (Configurações &gt; jogo): desligue, ejete, sopre e insira de novo.</td></tr>
     </table>
 
     <div class="cols2" style="margin-top:22px;">

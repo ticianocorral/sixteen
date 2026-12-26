@@ -150,7 +150,7 @@ verde **CH 3**) e o painel sem cartucho. Nela você encontra:
   estante para escolher um jogo (é o equivalente a pegar um cartucho na
   estante).
 - **"Manual do console"** — logo acima de Configurações: abre no tubo o
-  manual do próprio SixteeN (10 páginas, no idioma da interface). As setas
+  manual do próprio SixteeN (11 páginas, no idioma da interface). As setas
   ou os botões **< página**/**página >** folheiam; **voltar** fecha.
 - **"Configurações"** — no pé do painel.
 - Os **controles da TV** no queixo: **POWER** liga e desliga o tubo,

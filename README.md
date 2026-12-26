@@ -166,7 +166,7 @@ silent audio streams close so the output can power down.
 - **Screenshot album** for every game.
 - **Cheat Genius** — a 90s-accessory-style cheat screen before the game, with
   each game's cheat list and a pad for your own Game Genie and RAM codes.
-- **Console manual** — SixteeN's own 10-page manual, opened inside the TV.
+- **Console manual** — SixteeN's own 11-page manual, opened inside the TV.
 - English and Brazilian Portuguese interface.
 
 ## Download
