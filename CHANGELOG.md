@@ -17,8 +17,8 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
   baixo do painel, à direita, só com a quantidade, sem os nomes; o visor da
   sessão ficou menor, à esquerda.
 - Manual do console refeito com o visual da 3.0, em português e inglês, com o
-  Cheat Genius, o mau contato e o formato `.sixt`. Os manuais em PDF e em texto do
-  repositório também foram atualizados.
+  Cheat Genius, o mau contato e o formato `.sixt`. Os manuais do
+  repositório (PDFs, texto e técnico) também foram atualizados.
 
 ### Corrigido
 
