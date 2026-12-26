@@ -1971,9 +1971,8 @@ impl Cabinet {
         }
     }
 
-    /// A logo do painel já preparada (com o contorno claro das logos
-    /// escuras, que a limpeza do [`Cabinet::set_image`] apagaria). Chamar
-    /// depois de [`Cabinet::set_panel`].
+    /// A logo do painel já preparada, sem a limpeza de arte vazada do
+    /// [`Cabinet::set_image`] (que comeria as letras finas). Chamar depois de [`Cabinet::set_panel`].
     pub fn set_panel_logo(&mut self, logo: PreparedArt) {
         if logo.w == 0 || logo.h == 0 {
             return;

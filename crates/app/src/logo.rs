@@ -5,12 +5,18 @@
 //!
 //! É a regra do SixteeN Pi. Lá a imagem já vem no tamanho da tela; aqui a
 //! textura é maior (tela Retina), então a escuridão é medida numa cópia no
-//! tamanho do painel e o contorno engrossa na mesma proporção.
+//! tamanho do painel do Pi e o contorno engrossa na proporção do daqui.
+//!
+//! Como no Pi, nenhuma logo passa pela limpeza de arte vazada
+//! (`prepare_art`): ela tira o cinza translúcido em volta das capas 3D, e
+//! numa logo de traço fino (Batman Forever) isso é a própria letra.
 
 use image::{imageops, Rgba, RgbaImage};
-use sixteen_platform::{prepare_art, PreparedArt};
+use sixteen_platform::PreparedArt;
 
-/// O espaço da logo no painel, em pontos: a base das medidas abaixo.
+/// O espaço da logo no painel do Pi: onde a escuridão é medida.
+const MEASURED: (f32, f32) = (284.0, 80.0);
+/// O espaço da logo no painel daqui, em pontos: a base do contorno.
 const SHOWN: (f32, f32) = (270.0, 120.0);
 /// A espessura do contorno em pontos, com a borda suave.
 const REACH: f32 = 2.6;
@@ -28,23 +34,41 @@ const BRIGHT_SHARE: f32 = 0.3;
 /// A parte da logo que precisa sumir no fundo para ela ganhar contorno.
 const LOST_SHARE: f32 = 0.18;
 
-/// A logo pronta para o painel, já com o contorno se for escura. A logo com
-/// contorno não passa pela limpeza de arte vazada, que apagaria a borda
-/// suave dele (cinza e translúcida, como a matte das capas 3D).
+/// A logo pronta para o painel, com o contorno se for escura.
 pub fn prepare(w: u32, h: u32, rgba: Vec<u8>) -> PreparedArt {
     let Some(img) = RgbaImage::from_raw(w, h, rgba) else {
         return PreparedArt::raw(0, 0, Vec::new());
     };
-    match outline_dark(&img) {
-        Some(o) => PreparedArt::raw(o.width(), o.height(), o.into_raw()),
-        None => prepare_art(w, h, img.into_raw()),
-    }
+    let img = outline_dark(&img).unwrap_or_else(|| bleed(img));
+    PreparedArt::raw(img.width(), img.height(), img.into_raw())
 }
 
-/// Quantos pixels de `img` valem um ponto do painel (nunca menos de 1).
-fn scale(img: &RgbaImage) -> f32 {
-    (img.width() as f32 / SHOWN.0)
-        .max(img.height() as f32 / SHOWN.1)
+/// O transparente encostado na logo herda a cor dela (continua
+/// transparente): o filtro linear da textura mistura letra com letra, sem
+/// franja da cor que estava escondida ali.
+fn bleed(mut img: RgbaImage) -> RgbaImage {
+    let src = img.clone();
+    let (w, h) = (src.width() as i32, src.height() as i32);
+    for (x, y, p) in img.enumerate_pixels_mut().filter(|(_, _, p)| p[3] == 0) {
+        let (x, y) = (x as i32, y as i32);
+        let near = (-1..=1)
+            .flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy)))
+            .filter(|&(nx, ny)| nx >= 0 && ny >= 0 && nx < w && ny < h)
+            .map(|(nx, ny)| src.get_pixel(nx as u32, ny as u32))
+            .max_by_key(|n| n[3])
+            .filter(|n| n[3] > 0);
+        if let Some(n) = near {
+            *p = Rgba([n[0], n[1], n[2], 0]);
+        }
+    }
+    img
+}
+
+/// Quantas vezes `img` é maior que a caixa em que ela cabe (nunca menos
+/// de 1).
+fn scale(img: &RgbaImage, fit: (f32, f32)) -> f32 {
+    (img.width() as f32 / fit.0)
+        .max(img.height() as f32 / fit.1)
         .max(1.0)
 }
 
@@ -88,13 +112,14 @@ fn lost_share(img: &RgbaImage) -> f32 {
 /// A logo com o contorno claro (e a folga para ele caber), ou `None` se ela
 /// já se lê bem no escuro.
 pub fn outline_dark(img: &RgbaImage) -> Option<RgbaImage> {
-    let k = scale(img);
-    let lost = if k > 1.0 {
-        let (w, h) = (img.width() as f32 / k, img.height() as f32 / k);
-        lost_share(&imageops::thumbnail(
+    let m = scale(img, MEASURED);
+    let lost = if m > 1.0 {
+        let side = |v: u32| ((v as f32 / m).round() as u32).max(1);
+        lost_share(&imageops::resize(
             img,
-            (w.round() as u32).max(1),
-            (h.round() as u32).max(1),
+            side(img.width()),
+            side(img.height()),
+            imageops::FilterType::Lanczos3,
         ))
     } else {
         lost_share(img)
@@ -105,7 +130,7 @@ pub fn outline_dark(img: &RgbaImage) -> Option<RgbaImage> {
     // O contorno: cada pixel da beirada espalha a opacidade dele até
     // `reach`, com a borda suave. O miolo não precisa: fica por baixo da
     // própria logo.
-    let reach = REACH * k;
+    let reach = REACH * scale(img, SHOWN);
     let pad = reach.ceil() as u32;
     let (iw, ih) = img.dimensions();
     let (ow, oh) = (iw + 2 * pad, ih + 2 * pad);
@@ -202,5 +227,21 @@ mod tests {
             assert!(outline_dark(&bars(YELLOW, k)).is_none());
         }
         assert!(outline_dark(&RgbaImage::new(10, 10)).is_none());
+    }
+
+    /// Letra branca de traço fino, quase toda translúcida (Batman Forever):
+    /// chega à textura com a opacidade que tinha.
+    #[test]
+    fn thin_translucent_letters_are_kept() {
+        let src = RgbaImage::from_fn(60, 20, |x, _| match x % 10 {
+            4 | 6 => Rgba([200, 200, 200, 120]),
+            5 => Rgba([255, 255, 255, 230]),
+            _ => CLEAR,
+        });
+        assert!(outline_dark(&src).is_none());
+        let out = bleed(src.clone());
+        assert!(src.pixels().zip(out.pixels()).all(|(a, b)| a[3] == b[3]));
+        assert_eq!(*out.get_pixel(4, 9), *src.get_pixel(4, 9));
+        assert_eq!(out.get_pixel(3, 9).0, [200, 200, 200, 0]);
     }
 }

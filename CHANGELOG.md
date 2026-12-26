@@ -22,6 +22,9 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 - As logos escuras (Mortal Kombat 3, RoboCop, FIFA 97) ganham um contorno
   claro no painel do jogo e no da estante; antes sumiam no fundo preto. As
   que já se leem bem ficam iguais.
+- As logos de letra fina (Batman Forever, Stargate) apareciam com os traços
+  comidos; agora saem inteiras.
+- No painel da estante, as logos altas não ficam mais achatadas.
 
 ## [3.0.0] - 2026-12-22
 
