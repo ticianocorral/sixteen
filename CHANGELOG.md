@@ -9,6 +9,20 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ## [Não lançado]
 
+## [3.0.1] - 2026-12-26
+
+### Alterado
+
+- O aviso dos cheats ligados saiu de cima do console e foi para a faixa de
+  baixo do painel, à direita, só com a quantidade, sem os nomes; o visor da
+  sessão ficou menor, à esquerda.
+
+### Corrigido
+
+- As logos escuras (Mortal Kombat 3, RoboCop, FIFA 97) ganham um contorno
+  claro no painel do jogo e no da estante; antes sumiam no fundo preto. As
+  que já se leem bem ficam iguais.
+
 ## [3.0.0] - 2026-12-22
 
 A sala redesenhada: a TV, o painel e o console foram refeitos, mantendo a

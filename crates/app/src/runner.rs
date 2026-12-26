@@ -1722,13 +1722,16 @@ pub fn run_game(
     let cartridge_img = decode_panel_art(&spec.cartridge, "cartridge");
     let has_cartridge_art = cartridge_img.is_some();
     cab.set_panel(
-        logo_img.as_ref().map(|(w, h, d)| (*w, *h, d.as_slice())),
+        None,
         cartridge_img
             .as_ref()
             .map(|(w, h, d)| (*w, *h, d.as_slice())),
         &title,
         &commands,
     );
+    if let Some((w, h, d)) = logo_img {
+        cab.set_panel_logo(crate::logo::prepare(w, h, d));
+    }
     // Never inherited from whatever screen ran before (idle/shelf/settings
     // all turn it on) — see `Cabinet::show_close`'s own doc comment for why
     // gameplay doesn't get one.

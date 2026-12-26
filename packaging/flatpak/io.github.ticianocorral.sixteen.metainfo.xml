@@ -118,6 +118,12 @@
     <category>Emulator</category>
   </categories>
   <releases>
+    <release version="3.0.1" date="2026-12-26">
+      <description>
+        <p>Dark game logos get a light outline so they stand out on the side
+        panel, and the cheats light moved below the console.</p>
+      </description>
+    </release>
     <release version="3.0.0" date="2026-12-22">
       <description>
         <p>A redesigned room: new TV, side panel and console, a bigger game

@@ -51,8 +51,8 @@ personal, non-commercial project.
   and menu dialogs now open on the tube.
 - **Pin more than one.** Pin several screenshots and notes and flip through
   them in the panel.
-- **Cheats at a glance.** A light above the console shows which cheats are
-  on, and the Cheat Genius screen can be turned off in the settings.
+- **Cheats at a glance.** A light below the console shows how many cheats
+  are on, and the Cheat Genius screen can be turned off in the settings.
 - **Window buttons everywhere.** Close, minimize and maximize on every screen,
   windowed or fullscreen.
 

@@ -1971,6 +1971,19 @@ impl Cabinet {
         }
     }
 
+    /// A logo do painel já preparada (com o contorno claro das logos
+    /// escuras, que a limpeza do [`Cabinet::set_image`] apagaria). Chamar
+    /// depois de [`Cabinet::set_panel`].
+    pub fn set_panel_logo(&mut self, logo: PreparedArt) {
+        if logo.w == 0 || logo.h == 0 {
+            return;
+        }
+        self.set_prepared_image(PANEL_LOGO_IMG, logo);
+        if let Some(panel) = self.panel.as_mut() {
+            panel.has_logo = true;
+        }
+    }
+
     /// Update the side panel's cheat list (plan §4.4): `cheats` is
     /// `(description, on)` pairs in the curated order, shown informationally
     /// here (only the ones that are on are counted) — choosing them happens
