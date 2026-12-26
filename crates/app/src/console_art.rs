@@ -18,7 +18,7 @@ const DEFAULT_CONSOLE_TAG: &[u8] = include_bytes!("../assets/console_tag.png");
 /// Called once per idle visit (and the slot tag again per game launch, so a
 /// direct `emu-run` shows it too) — the textures stick with the cabinet
 /// across screens after that.
-pub(crate) fn load_brand_images(cab: &mut Cabinet) {
+pub fn load_brand_images(cab: &mut Cabinet) {
     load_console_logo(cab);
     load_slot_tag(cab);
 }

@@ -1,552 +1,471 @@
 #!/usr/bin/env python3
 # Gera o "Manual do console" — o PDF que o botão de mesmo nome da tela
 # inicial abre no tubo, em português e em inglês (o app escolhe pelo idioma
-# da interface). Rodar de dentro desta pasta:
-#   python3 gerar-manual.py
+# da interface). Rodar de qualquer pasta, no macOS com o Chrome instalado:
+#   python3 packaging/manual-console/gerar-manual.py
 # O leitor de manual do app só mostra páginas com imagem embutida (o pdfium
-# não vai no pacote), então cada página é desenhada aqui como bitmap e o PDF
-# sai como uma imagem JPEG por página — igual ao manual do pacote de exemplo
-# (packaging/exemplo-mock/gerar-mocks.py), de onde vêm a paleta e o grid.
-# As capturas de tela vêm de site/assets/, exceto a da tela inicial (já com
-# o botão "Manual do console"), tirada pelo exemplo console_manual_shot e
-# guardada aqui ao lado.
+# não vai no pacote), então cada página é um HTML fotografado pelo Chrome e o
+# PDF sai como uma imagem JPEG por página. Só usa a biblioteca padrão.
+#
+# As capturas ficam em capturas/<nome>-<idioma>.jpg, tiradas do app:
+# (SIXTEEN_LANG=pt|en escolhe o idioma)
+#   inicial    exemplo console_manual_shot
+#   estante    selector --theme wood --shot
+#   jogo       emu-run --shot, com notas fixadas em --notes-dir
+#   notas      emu-run --debug-shot-pause --shot, com as mesmas notas
+#   controles  sixteen --debug-settings controls --shot
 
+import os
+import struct
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-
-from PIL import Image, ImageDraw, ImageFont
 
 AQUI = Path(__file__).resolve().parent
 RAIZ = AQUI.parent.parent
-CAPTURAS = RAIZ / "site" / "assets"
+FONTES = RAIZ / "docs" / "pdf" / "assets" / "fonts"
+LOGO = RAIZ / "site" / "assets" / "console-logo.png"
 # Saída canônica: embutida no binário (idle.rs inclui estes arquivos).
 SAIDA = RAIZ / "crates" / "app" / "assets"
+CHROME = os.environ.get(
+    "CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
-# Paleta da marca (a mesma do manual de exemplo)
-VERMELHO = (231, 11, 23)
-PRETO = (26, 21, 18)
-CARVAO = (33, 29, 24)
-CREME = (242, 237, 227)
-CREME_MEIO = (214, 207, 193)
-CREME_ESCURO = (226, 219, 204)
-CINZA_TEXTO = (148, 141, 130)
-CORPO = (74, 67, 58)
-ROXO = (124, 92, 196)
+LARG, ALT, ESCALA = 1000, 1450, 1.3
 
-FONTES = Path("/System/Library/Fonts/Supplemental")
-
-LARG_PG, ALT_PG = 1000, 1450
-MARGEM = 60
-
-# Idioma da edição sendo gerada ("pt" ou "en") — `main` passa pelos dois.
-IDIOMA = "pt"
-
-
-def t(pt, en):
-    """O texto na língua da edição corrente."""
-    return pt if IDIOMA == "pt" else en
-
-
-def fonte(nome, tamanho):
-    return ImageFont.truetype(str(FONTES / nome), tamanho)
-
-
-def quebrar(d, texto, f, largura):
-    """Quebra `texto` em linhas que cabem em `largura` px."""
-    linhas = []
-    for paragrafo in texto.split("\n"):
-        atual = ""
-        for palavra in paragrafo.split(" "):
-            tentativa = f"{atual} {palavra}".strip()
-            if d.textlength(tentativa, font=f) <= largura:
-                atual = tentativa
-            else:
-                linhas.append(atual)
-                atual = palavra
-        linhas.append(atual)
-    return linhas
-
-
-def paragrafo(d, x, y, texto, largura, tam=26, cor=CORPO, entre=34):
-    f = fonte("Arial.ttf", tam)
-    for linha in quebrar(d, texto, f, largura):
-        d.text((x, y), linha, font=f, fill=cor)
-        y += entre
-    return y
+CSS = """
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1000px;height:1450px;overflow:hidden}
+body{background:#f2ede3;color:#3f3930;font:500 27px/1.42 Archivo,sans-serif;position:relative}
+header{height:112px;background:#171411;display:flex;align-items:center;justify-content:space-between;padding:0 56px}
+header img{height:58px}
+header span{color:#a79f92;font-weight:600;font-size:21px;letter-spacing:.14em;text-transform:uppercase}
+main{padding:34px 56px 0}
+h1{font:400 52px/1.05 'Archivo Black',Archivo,sans-serif;color:#1c1815;letter-spacing:-.01em;padding-bottom:18px;border-bottom:6px solid #5b4fc0;margin-bottom:26px}
+h2{font:400 32px/1.2 'Archivo Black',Archivo,sans-serif;color:#1c1815;margin:28px 0 14px}
+p{margin-bottom:18px}
+b{color:#1c1815;font-weight:700}
+img.tela{display:block;width:888px;height:555px;border-radius:10px;box-shadow:0 0 0 5px #171411}
+.leg{font-size:21px;color:#877e70;margin:14px 0 20px}
+dl{display:grid;grid-template-columns:var(--r,220px) 1fr;column-gap:22px;row-gap:12px}
+dt{font-weight:700;color:#1c1815;padding-left:22px;position:relative}
+dt:before{content:'';position:absolute;left:0;top:.5em;width:11px;height:11px;border-radius:3px;background:#5b4fc0}
+.nota{background:#e4ddcf;border-left:8px solid #5b4fc0;border-radius:0 12px 12px 0;padding:18px 26px;margin:22px 0;color:#1c1815}
+.passo{display:flex;gap:26px;margin-bottom:24px}
+.passo i{flex:none;width:68px;height:68px;border-radius:50%;background:#5b4fc0;color:#fff;font:400 36px/68px 'Archivo Black';text-align:center}
+.passo b{font-size:32px;line-height:1.25;display:block}
+table{width:100%;border-collapse:collapse}
+th{background:#171411;color:#f2ede3;text-align:left;padding:11px 18px;font-weight:600}
+td{padding:9px 18px}
+tr:nth-child(even) td{background:#e4ddcf}
+td:first-child{font-weight:700;color:#1c1815}
+.sec{display:inline-block;background:#5b4fc0;color:#fff;font-weight:700;border-radius:9px;padding:4px 20px;margin:16px 0 11px}
+.d h2{margin:0 0 6px}.d p{margin-bottom:22px}
+footer{position:absolute;left:56px;right:56px;bottom:26px;border-top:2px solid #d6cfc1;padding-top:16px;display:flex;justify-content:space-between;font-size:21px;color:#948d82}
+footer b{color:#5b4fc0;font-size:25px}
+.capa{background:#171411;width:1000px;height:1450px;text-align:center;color:#f2ede3;overflow:hidden}
+.capa img.l{width:700px;margin:120px auto 0;display:block}
+.capa img.t{width:860px;border-radius:14px;margin:80px auto 0;display:block;box-shadow:0 0 0 2px #3a352f}
+.capa h1{border:0;color:#f2ede3;font-size:84px;margin:76px 0 0;padding:0}
+.capa h1 em{color:#8d80ee;font-style:normal}
+.capa p{color:#b8b0a2;font-size:31px;margin-top:22px}
+.capa small{position:absolute;left:0;right:0;bottom:44px;color:#877e70;font-size:22px}
+"""
 
 
-def _pagina():
-    im = Image.new("RGB", (LARG_PG, ALT_PG), CREME)
-    return im, ImageDraw.Draw(im)
+def dl(rot, *itens):
+    corpo = "".join(f"<dt>{r}</dt><dd>{x}</dd>" for r, x in itens)
+    return f'<dl style="--r:{rot}px">{corpo}</dl>'
 
 
-def _cabecalho(d, titulo):
-    d.rectangle((0, 0, LARG_PG, 118), fill=VERMELHO)
-    d.text((MARGEM, 59), titulo, font=fonte("Arial Black.ttf", 50),
-           fill=(255, 255, 255), anchor="lm")
-    d.text((LARG_PG - MARGEM, 59), t("MANUAL DO CONSOLE", "CONSOLE MANUAL"),
-           font=fonte("Arial Narrow Bold.ttf", 26), fill=(255, 255, 255), anchor="rm")
-    return 168
+def paginas(idioma, versao):
+    """As páginas (título, corpo) na língua pedida; a capa vem à parte."""
+    def t(pt, en):
+        return pt if idioma == "pt" else en
 
+    def tela(nome, legenda):
+        return (f'<img class="tela" src="{(AQUI / "capturas" / f"{nome}-{idioma}.jpg").as_uri()}">'
+                f'<div class="leg">{legenda}</div>')
 
-def _rodape(d, pagina):
-    d.line((MARGEM, ALT_PG - 92, LARG_PG - MARGEM, ALT_PG - 92), fill=CREME_MEIO, width=2)
-    d.text((MARGEM, ALT_PG - 58), t("SixteeN — manual do console", "SixteeN — console manual"),
-           font=fonte("Arial.ttf", 22), fill=CINZA_TEXTO)
-    d.ellipse((LARG_PG - 108, ALT_PG - 84, LARG_PG - 52, ALT_PG - 28),
-              outline=VERMELHO, width=3)
-    d.text((LARG_PG - 80, ALT_PG - 56), str(pagina), font=fonte("Arial Bold.ttf", 26),
-           fill=VERMELHO, anchor="mm")
+    def passo(n, titulo, texto):
+        return f"<div class=passo><i>{n}</i><div><b>{titulo}</b>{texto}</div></div>"
 
+    capa = (f'<div class="capa"><img class="l" src="{LOGO.as_uri()}">'
+            f'<img class="t" src="{(AQUI / "capturas" / f"jogo-{idioma}.jpg").as_uri()}">'
+            + t("<h1>MANUAL DO<br><em>CONSOLE</em></h1><p>instruções de uso — leia antes de ligar</p>",
+                "<h1>CONSOLE<br><em>MANUAL</em></h1><p>instructions — read before powering on</p>")
+            + "<small>" + t("edição", "edition") + f" {versao} · "
+            + t("projeto pessoal, sem fins comerciais", "a personal, non-commercial project")
+            + "</small></div>")
 
-def captura(im, d, nome, y, legenda):
-    """Captura de tela emoldurada, na largura útil da página."""
-    larg = LARG_PG - MARGEM * 2
-    origem = AQUI / nome if (AQUI / nome).is_file() else CAPTURAS / nome
-    img = Image.open(origem).convert("RGB")
-    alt = round(img.height * larg / img.width)
-    img = img.resize((larg, alt), Image.LANCZOS)
-    d.rectangle((MARGEM - 6, y - 6, MARGEM + larg + 6, y + alt + 6), fill=PRETO)
-    im.paste(img, (MARGEM, y))
-    y += alt + 18
-    d.text((MARGEM, y), legenda, font=fonte("Arial Narrow Bold.ttf", 22), fill=CINZA_TEXTO)
-    return y + 44
+    pgs = [
+        (t("Comece por aqui", "Start here"),
+         "<p>" + t(
+             "O SixteeN é um console de 16 bits inteiro desenhado na tela: a TV de tubo, o "
+             "painel, o slot do cartucho e as chaves. Tudo funciona com mouse ou controle.",
+             "SixteeN is a whole 16-bit console drawn on screen: the tube TV, the panel, the "
+             "cartridge slot and the switches. Everything works with a mouse or a controller.")
+         + "</p>"
+         + passo(1, t("Baixe o núcleo", "Download the core"), t(
+             "na primeira vez, a TV mostra um botão para baixar o snes9x, o motor que roda os "
+             "jogos. O nointro.dat é opcional.",
+             "the first time, the TV shows a button to download snes9x, the engine that runs "
+             "the games. The nointro.dat is optional."))
+         + passo(2, t("Coloque seus jogos", "Add your games"), t(
+             "arquivos .sixt, .sfc, .smc ou .zip na pasta roms/. Depois clique em “atualizar” "
+             "na estante.",
+             ".sixt, .sfc, .smc or .zip files in the roms/ folder. Then click “refresh” on the "
+             "shelf."))
+         + passo(3, t("Escolha e ligue", "Pick and power on"), t(
+             "abra a estante, escolha um jogo e aperte o POWER do console.",
+             "open the shelf, pick a game and press the console's POWER."))
+         + "<h2>" + t("A pasta do console", "The console's folder") + "</h2>"
+         + dl(190,
+              ("macOS", "~/Library/Application Support/SixteeN"),
+              ("Linux", "~/.local/share/SixteeN"),
+              ("Windows", t("ao lado do sixteen.exe", "next to sixteen.exe")))
+         + "<h2>" + t("Dentro dela", "Inside it") + "</h2>"
+         + dl(190,
+              ("roms/", t("seus jogos", "your games")),
+              ("saves/", t("jogos salvos e save states", "game saves and save states")),
+              ("notes/", t("anotações e prints", "notes and screenshots")),
+              ("assets/", t("artes dos jogos soltos", "art for loose games")),
+              ("config/", t("preferências e catálogo", "preferences and catalog")))),
 
+        (t("A tela inicial", "The home screen"),
+         tela("inicial", t("sem cartucho, a TV fica fora do ar no canal 3",
+                           "with no cartridge, the TV stays off the air on channel 3"))
+         + dl(260,
+              (t("Estante de games", "Game shelf"), t("escolhe o jogo.", "picks the game.")),
+              (t("Manual", "Console manual"), t(
+                  "este manual, aberto no tubo.", "this manual, opened on the tube.")),
+              (t("Configurações", "Settings"), t(
+                  "controles, imagem, som e sistema.", "controls, picture, sound and system.")))
+         + "<h2>" + t("Os botões da TV", "The TV's buttons") + "</h2>"
+         + dl(260,
+              ("POWER", t("liga e desliga o tubo.", "turns the tube on and off.")),
+              ("VOLUME", t("o som do jogo.", "the game's sound.")),
+              (t("CANAL", "CHANNEL"), t(
+                  "3 é o do console; o 4 pega um sinal fraco.",
+                  "3 is the console's; 4 picks up a weak signal.")),
+              ("MENU", t(
+                  "brilho, contraste, cor e nitidez.",
+                  "brightness, contrast, color, sharpness.")),
+              (t("No canto", "Corner"), t(
+                  "fechar, minimizar e maximizar.", "close, minimize and maximize.")))),
 
-def itens(d, y, lista, larg_rotulo=250, tam=25):
-    """Lista "rótulo — explicação" em duas colunas."""
-    f_rot = fonte("Arial Bold.ttf", tam)
-    larg = LARG_PG - MARGEM * 2 - larg_rotulo
-    for rotulo, texto in lista:
-        d.rectangle((MARGEM, y + 8, MARGEM + 10, y + 18), fill=VERMELHO)
-        d.text((MARGEM + 22, y), rotulo, font=f_rot, fill=PRETO)
-        y = paragrafo(d, MARGEM + larg_rotulo, y, texto, larg, tam=tam, entre=tam + 8) + 14
-    return y
+        (t("A estante de games", "The game shelf"),
+         tela("estante", t("as caixas no móvel, e o jogo escolhido no painel",
+                           "the boxes on the shelf, and the chosen game on the panel"))
+         + dl(230,
+              (t("Jogar", "Play"), t("clique na caixa, ou A no controle.",
+                                     "click the box, or A on the controller.")),
+              (t("Favoritar", "Favorite"), t("botão roxo do painel, ou X.",
+                                             "the panel's purple button, or X.")),
+              (t("Buscar", "Search"), t(
+                  "pelo nome, também com teclado na tela.",
+                  "by name, with an on-screen keyboard too.")),
+              (t("Álbum", "Album"), t("os prints de todos os jogos, ou Y.",
+                                      "every game's screenshots, or Y.")),
+              (t("Histórico", "History"), t("os mais jogados e o tempo de cada um.",
+                                            "the most played and the time on each.")),
+              (t("Painel", "Panel"), t(
+                  "informações, capa traseira, manual e cartucho. IGDB é a nota; "
+                  "HowLongToBeat, quanto dura.",
+                  "information, back cover, manual and cartridge. IGDB is the rating; "
+                  "HowLongToBeat, how long it lasts.")))
+         + "<div class=nota>" + t(
+             "O móvel é seu: madeira, locadora, rack de som, quarto anos 90 ou fliperama, em "
+             "Configurações › estante.",
+             "Choose the furniture: wood, rental store, stereo rack, 90s bedroom or arcade, in "
+             "Settings › shelf.") + "</div>"),
 
+        (t("Jogando", "Playing"),
+         tela("jogo", t("logo, comandos, notas fixadas, console e sessão",
+                        "logo, commands, pinned notes, console and session"))
+         + dl(200,
+              ("POWER", t("liga e desliga. Ao religar, o jogo continua de onde parou.",
+                          "on and off. Turn it back on and the game resumes where it stopped.")),
+              ("RESET", t("recomeça o jogo; a chave volta sozinha.",
+                          "restarts the game; the switch springs back.")),
+              (t("EJETAR", "EJECT"), t("solta o cartucho, só com o console desligado.",
+                                       "releases the cartridge, only with the console off.")),
+              (t("Salvar", "Save"), t("guarda o instante em um de 10 espaços por jogo.",
+                                      "keeps the moment in one of 10 slots per game.")),
+              (t("Carregar", "Load"), t("volta para um instante guardado.",
+                                        "goes back to a saved moment.")),
+              (t("Rodapé", "Footer"), t(
+                  "o tempo da sessão e quantos cheats estão ligados.",
+                  "the session time and how many cheats are on.")))
+         + "<div class=nota>" + t(
+             "O save do próprio jogo é gravado sozinho. No controle, segure "
+             "<b>Select + Start</b> para abrir o menu do jogo.",
+             "The game's own save is written automatically. On a controller, hold "
+             "<b>Select + Start</b> to open the game menu.") + "</div>"),
 
-def secao(d, y, titulo):
-    d.text((MARGEM, y), titulo, font=fonte("Arial Black.ttf", 32), fill=PRETO)
-    return y + 54
+        (t("Controles", "Controls"),
+         tela("controles", t("Configurações › controles", "Settings › controls"))
+         + "<table><tr><th>SNES</th><th>" + t("teclado", "keyboard") + "</th><th>"
+         + t("controle", "controller") + "</th></tr>"
+         + "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in (
+             (t("Direcional", "D-pad"), t("setas", "arrows"),
+              t("direcional ou analógico", "d-pad or stick")),
+             ("B / A", "Z / X", t("de baixo / da direita", "bottom / right")),
+             ("Y / X", "A / S", t("da esquerda / de cima", "left / top")),
+             ("L / R", "Q / W", t("ombros", "shoulders")),
+             ("Start / Select", t("Enter / Shift direito", "Enter / Right Shift"),
+              "Start / Select")))
+         + "</table><p style='margin-top:22px'>" + t(
+             "Clique num botão do desenho e aperte o novo. O teclado e cada um dos dois "
+             "controles têm o seu mapa. Nos menus, A confirma e B volta.",
+             "Click a button on the drawing and press the new one. The keyboard and each of the "
+             "two controllers have their own map. In menus, A confirms and B goes back.")
+         + "</p>"),
 
+        (t("Anotações e prints", "Notes and screenshots"),
+         tela("notas", t("o caderno abre dentro da TV, com o jogo pausado",
+                         "the notebook opens inside the TV, with the game paused"))
+         + dl(200,
+              (t("Anotações", "Notes"), t("15 por jogo, com até 120 caracteres cada.",
+                                          "15 per game, up to 120 characters each.")),
+              ("Prints" if idioma == "pt" else "Shots", t(
+                  "15 por jogo. O botão Print do painel fotografa a tela.",
+                  "15 per game. The panel's Shot button captures the screen.")),
+              (t("Fixar", "Pin"), t(
+                  "leva a nota ou o print para o painel. Fixe quantos quiser: as setas passam "
+                  "de um para outro.",
+                  "puts the note or screenshot on the panel. Pin as many as you like: the "
+                  "arrows flip through them.")),
+              (t("Nomear", "Name"), t("dá uma legenda ao print.",
+                                      "gives the screenshot a caption.")))
+         + "<div class=nota>" + t(
+             "Um print fixado nunca é sobrescrito. Desafixe antes de apagar ou trocar.",
+             "A pinned screenshot is never overwritten. Unpin it before deleting or replacing "
+             "it.") + "</div>"),
 
-def nota(d, y, texto):
-    f = fonte("Arial Narrow Bold.ttf", 26)
-    linhas = quebrar(d, texto, f, LARG_PG - MARGEM * 2 - 60)
-    alt = 30 + len(linhas) * 34
-    d.rounded_rectangle((MARGEM, y, LARG_PG - MARGEM, y + alt), radius=12, fill=CREME_ESCURO)
-    for i, linha in enumerate(linhas):
-        d.text((MARGEM + 30, y + 16 + i * 34), linha, font=f, fill=PRETO)
-    return y + alt + 24
+        (t("Cheats e mau contato", "Cheats and bad contact"),
+         "<h2 style='margin-top:0'>Cheat Genius</h2><p>" + t(
+             "Ao apertar POWER ou RESET, o Cheat Genius aparece antes do jogo, com a lista de "
+             "códigos daquele título.",
+             "When you press POWER or RESET, Cheat Genius shows up before the game, with that "
+             "title's list of codes.") + "</p>"
+         + dl(200,
+              ("A", t("liga ou desliga o código.", "turns the code on or off.")),
+              ("Start", t("joga com os marcados.", "plays with the marked ones.")),
+              ("B", t("joga sem nenhum.", "plays without any.")),
+              ("Y", t("digita um código seu, de Game Genie ou RAM.",
+                      "types in your own Game Genie or RAM code.")),
+              ("X", t("marca um código seu para apagar.", "marks one of your codes for deletion.")))
+         + "<p style='margin-top:18px'>" + t(
+             "São os botões do Super Nintendo; a tela mostra qual é o do seu controle ou teclado. "
+             "Uma luz verde abaixo do console diz quantos cheats estão valendo.",
+             "These are the Super Nintendo's buttons; the screen shows which one it is on your "
+             "controller or keyboard. A green light below the console tells how many cheats are "
+             "on.") + "</p>"
+         + "<div class=nota>" + t(
+             "Não quer essa tela? Desligue <b>Cheat Genius ao ligar o jogo</b> em Configurações › "
+             "jogo.",
+             "Don't want this screen? Turn off <b>Cheat Genius at power-on</b> in Settings › "
+             "game.") + "</div>"
+         + "<h2>" + t("Soprar o cartucho", "Blowing the cartridge") + "</h2><p>" + t(
+             "Ligue <b>Mau contato do cartucho</b> em Configurações › jogo e, às vezes, o jogo "
+             "não sobe de primeira, como antigamente:",
+             "Turn on <b>Cartridge bad contact</b> in Settings › game and, sometimes, the game "
+             "won't boot the first time, like in the old days:") + "</p>"
+         + dl(60,
+              ("1", t("desligue no POWER e aperte EJETAR;", "switch POWER off and press EJECT;")),
+              ("2", t("segure o clique (ou Y) para soprar, em sopros curtos;",
+                      "hold the click (or Y) to blow, in short puffs;")),
+              ("3", t("insira de novo e ligue.", "insert it again and power on.")))
+         + "<p style='margin-top:18px'>" + t(
+             "Se preferir, ligue também <b>Soprar no microfone</b> e sopre de verdade.",
+             "If you like, also turn on <b>Blow into the microphone</b> and really blow.")
+         + "</p>"),
 
+        (t("O cartucho digital .sixt", "The digital .sixt cartridge"),
+         "<p>" + t(
+             "Um arquivo <b>.sixt</b> é o jogo inteiro: a ROM, a caixa, a logo, o cartucho, a "
+             "contracapa, o manual e a ficha. Copie um arquivo e o jogo vai completo.",
+             "A <b>.sixt</b> file is the whole game: ROM, box, logo, cartridge, back cover, "
+             "manual and details. Copy one file and the complete game goes along.") + "</p>"
+         + "<div class=nota>" + t(
+             "Tem uma ROM solta? Escolha o jogo na estante e aperte <b>Criar .sixt</b>. O app "
+             "junta a ROM com as artes dela.",
+             "Got a loose ROM? Pick the game on the shelf and press <b>Create .sixt</b>. The app "
+             "packs the ROM with its art.") + "</div>"
+         + "<h2>" + t("Artes de uma ROM solta", "Art for a loose ROM") + "</h2><p>" + t(
+             "O app não busca artes na internet: use as suas. Dê à imagem o mesmo nome da ROM, "
+             "sem a extensão.",
+             "The app doesn't fetch art online: use your own. Give the image the same name as "
+             "the ROM, without the extension.") + "</p>"
+         + dl(280,
+              ("assets/cover/", t("a caixa, na estante", "the box, on the shelf")),
+              ("assets/logo/", t("a logo, no topo do painel", "the logo, at the top of the panel")),
+              ("assets/cartridge/", t("o cartucho que entra no slot",
+                                      "the cartridge that goes into the slot")),
+              ("assets/backcover/", t("a contracapa", "the back cover")),
+              ("assets/manual/", t("o manual, em PDF ou uma imagem por página",
+                                   "the manual, a PDF or one image per page")))
+         + "<h2>" + t("Bom saber", "Good to know") + "</h2>"
+         + dl(200,
+              (t("Sem arte", "No art"), t(
+                  "o jogo vira um cartucho cinza com etiqueta escrita à mão.",
+                  "the game becomes a grey cartridge with a handwritten label.")),
+              (t("Logo escura", "Dark logo"), t(
+                  "ganha um contorno claro sozinha, para aparecer no painel.",
+                  "gets a light outline on its own, so it shows on the panel.")),
+              (t("Manuais", "Manuals"), t(
+                  "a TV mostra PDFs feitos de imagens, como este; os só de texto não abrem.",
+                  "the TV shows image-based PDFs, like this one; text-only ones won't open.")))),
 
-def capa():
-    im = Image.new("RGB", (LARG_PG, ALT_PG), PRETO)
-    d = ImageDraw.Draw(im)
-    logo = Image.open(CAPTURAS / "console-logo.png").convert("RGBA")
-    logo.thumbnail((760, 400))
-    im.paste(logo, ((LARG_PG - logo.width) // 2, 260), logo)
-    d.rectangle((0, 760, LARG_PG, 776), fill=VERMELHO)
-    d.text((LARG_PG / 2, 900), t("MANUAL DO", "CONSOLE"), font=fonte("Arial Black.ttf", 92),
-           fill=CREME, anchor="mm")
-    d.text((LARG_PG / 2, 1000), t("CONSOLE", "MANUAL"), font=fonte("Arial Black.ttf", 92),
-           fill=VERMELHO, anchor="mm")
-    d.text((LARG_PG / 2, 1110),
-           t("instruções de uso — leia antes de ligar", "instructions — read before powering on"),
-           font=fonte("Arial.ttf", 30), fill=CREME_MEIO, anchor="mm")
-    d.rectangle((0, ALT_PG - 120, LARG_PG, ALT_PG), fill=CARVAO)
-    d.text((LARG_PG / 2, ALT_PG - 60),
-           t("projeto pessoal, sem fins comerciais", "a personal, non-commercial project"),
-           font=fonte("Arial Narrow Bold.ttf", 28), fill=CINZA_TEXTO, anchor="mm")
-    return im
+        (t("Configurações", "Settings"),
+         "<p>" + t("Tudo vale na hora e fica gravado.", "Everything applies right away and is saved.")
+         + "</p>"
+         + "".join(f"<div class=sec>{nome}</div>" + dl(290, *lista) for nome, lista in (
+             (t("jogo", "game"), (
+                 (t("Mau contato", "Bad contact"), t("desligado, raro ou anos 90.",
+                                                     "off, rare or like the 90s.")),
+                 ("Cheat Genius", t("mostra ou não a tela ao ligar o jogo.",
+                                    "shows the screen at power-on, or not.")))),
+             (t("imagem e som", "picture & sound"), (
+                 (t("Tela cheia", "Fullscreen"), t("ligada por padrão.", "on by default.")),
+                 (t("Visual da tela", "Screen look"), t(
+                     "antena RF, Composite, S-Video, RGB / PVM, Trinitron, LCD ou preto e branco.",
+                     "RF antenna, Composite, S-Video, RGB / PVM, Trinitron, LCD or black and "
+                     "white.")),
+                 (t("Linhas e máscara", "Lines & mask"), t(
+                     "as linhas do tubo, à parte do visual.",
+                     "the tube's lines, apart from the look.")),
+                 (t("Som do jogo", "Game sound"), t("estéreo, ou o alto-falante da TV.",
+                                                    "stereo, or the TV's speaker.")),
+                 (t("Chiados e burn-in", "Hiss and burn-in"), t(
+                     "manias de TV velha, para quem sente falta.",
+                     "old TV quirks, for those who miss them.")))),
+             (t("estante", "shelf"), (
+                 (t("Tema", "Theme"), t("o móvel onde ficam as caixas.",
+                                        "the furniture that holds the boxes.")),
+                 (t("Sugestão da noite", "Tonight's pick"), t(
+                     "sorteia um jogo que você não abre faz tempo.",
+                     "draws a game you haven't opened in a while.")),
+                 (t("Renomear ROMs", "Rename ROMs"), t(
+                     "para o padrão No-Intro; saves e notas vão junto.",
+                     "to the No-Intro standard; saves and notes move along.")))),
+             (t("sistema", "system"), (
+                 (t("Núcleo", "Core"), t("baixa ou atualiza o snes9x.",
+                                         "downloads or updates snes9x.")),
+                 (t("Atualizações", "Updates"), t("procura versões novas ao abrir.",
+                                                  "looks for new versions on launch.")),
+                 (t("Idioma", "Language"), t("português ou inglês.", "English or Portuguese.")))),
+         ))),
 
-
-def comece():
-    im, d = _pagina()
-    y = _cabecalho(d, t("COMECE POR AQUI", "START HERE"))
-    y = paragrafo(d, MARGEM, y, t(
-        "O SixteeN é um console de 16 bits inteiro desenhado na tela: a TV de tubo, o "
-        "painel com o slot do cartucho e as chaves de verdade. Tudo funciona com mouse "
-        "ou controle — o teclado só entra para escrever anotações.",
-        "SixteeN is a whole 16-bit console drawn on screen: the tube TV, the panel with "
-        "the cartridge slot and real switches. Everything works with a mouse or a "
-        "controller — the keyboard is only needed to write notes."),
-        LARG_PG - MARGEM * 2) + 30
-    passos = [
-        (t("Abra o app", "Open the app"), t(
-            "na primeira vez ele cria a pasta do console — no macOS, "
-            "~/Documents/SNES SixteeN; no Windows e no Linux, ao lado do executável.",
-            "the first time, it creates the console's folder — on macOS, "
-            "~/Documents/SNES SixteeN; on Windows and Linux, next to the executable.")),
-        (t("Baixe o núcleo", "Get the core"), t(
-            "sem o núcleo snes9x, a TV mostra a tela de instalação com um botão para "
-            "baixá-lo (e outro para o nointro.dat, opcional).",
-            "without the snes9x core, the TV shows the setup screen with a button to "
-            "download it (and another for nointro.dat, optional).")),
-        (t("Coloque suas ROMs", "Add your ROMs"), t(
-            "arquivos .sfc/.smc (ou .zip) na pasta roms/. Cada um vira uma caixa na "
-            "estante de games.",
-            ".sfc/.smc (or .zip) files in the roms/ folder. Each one becomes a box on "
-            "the game shelf.")),
-        (t("Ligue a TV", "Turn the TV on"), t(
-            "no botão POWER da TV. Com ela acesa, clique em \"Estante de games\", "
-            "escolha um jogo e ligue o console no POWER do painel.",
-            "with the TV's POWER button. Once it's on, click \"Game shelf\", pick a "
-            "game and switch the console on with the panel's POWER.")),
+        (t("Precisa de ajuda?", "Need help?"),
+         "<div class=d>" + "".join(f"<h2>{q}</h2><p>{r}</p>" for q, r in (
+             (t("O jogo não aparece na estante", "A game isn't on the shelf"), t(
+                 "confira se o arquivo está em roms/ e clique em “atualizar”.",
+                 "check that the file is in roms/ and click “refresh”.")),
+             (t("O jogo não liga", "The game won't power on"), t(
+                 "sem o núcleo snes9x nada roda: baixe na tela inicial ou em Configurações › "
+                 "sistema. Se a tela vier cheia de lixo, é o mau contato: ejete e sopre.",
+                 "nothing runs without the snes9x core: download it on the home screen or in "
+                 "Settings › system. If the screen is full of garbage, it's the bad contact: "
+                 "eject and blow.")),
+             (t("O cartucho não sai", "The cartridge won't come out"), t(
+                 "EJETAR só funciona com o console desligado. Aperte o POWER antes.",
+                 "EJECT only works with the console off. Press POWER first.")),
+             (t("A TV está preta", "The TV is black"), t(
+                 "ligue o tubo no botão POWER da própria TV, embaixo da tela.",
+                 "turn the tube on with the TV's own POWER button, below the screen.")),
+             (t("A imagem está com chuvisco", "The picture is snowy"), t(
+                 "volte o canal para o 3. O visual de antena também treme um pouco: troque em "
+                 "Configurações › imagem e som.",
+                 "set the channel back to 3. The antenna look also shimmers a bit: change it in "
+                 "Settings › picture &amp; sound.")),
+             (t("O controle não responde", "The controller doesn't respond"), t(
+                 "reconecte e use <b>Testar botões</b> em Configurações › controles.",
+                 "reconnect it and use <b>Test buttons</b> in Settings › controls.")),
+             (t("Acendeu uma seta verde", "A green arrow lit up"), t(
+                 "há versão nova do app ou do núcleo. Clique nela para ver e atualizar.",
+                 "there's a new version of the app or the core. Click it to see and update.")),
+         )) + "</div><div style='background:#171411;color:#f2ede3;border-radius:14px;text-align:center;"
+              "font:400 46px/108px \"Archivo Black\"'>" + t("bom jogo!", "have fun!") + "</div>"),
     ]
-    larg = LARG_PG - MARGEM * 2 - 100
-    for i, (titulo, corpo) in enumerate(passos, 1):
-        d.ellipse((MARGEM, y, MARGEM + 72, y + 72), fill=VERMELHO)
-        d.text((MARGEM + 36, y + 36), str(i), font=fonte("Arial Black.ttf", 40),
-               fill=(255, 255, 255), anchor="mm")
-        d.text((MARGEM + 100, y + 2), titulo, font=fonte("Arial Black.ttf", 34), fill=PRETO)
-        fim = paragrafo(d, MARGEM + 100, y + 52, corpo, larg)
-        y = max(fim, y + 80) + 36
-    y = secao(d, y + 10, t("As pastas do console", "The console's folders"))
-    y = itens(d, y, [
-        ("roms/", t("seus jogos", "your games")),
-        ("core/", t("o núcleo snes9x (baixado pelo app)", "the snes9x core (downloaded by the app)")),
-        ("assets/", t("capas, logos, cartuchos, contracapas e manuais",
-                      "covers, logos, cartridges, back covers and manuals")),
-        ("saves/", t("jogos salvos e savestates", "game saves and savestates")),
-        ("notes/", t("anotações e capturas de tela", "notes and screenshots")),
-        ("config/", t("o sixteen.cfg, o nointro.dat e o catálogo",
-                      "sixteen.cfg, nointro.dat and the catalog")),
-    ], larg_rotulo=200)
-    _rodape(d, 2)
-    return im
+    rodape = t("SixteeN — manual do console", "SixteeN — console manual")
+    topo = t("manual do console", "console manual")
+    return [capa] + [
+        f'<header><img src="{LOGO.as_uri()}"><span>{topo}</span></header>'
+        f"<main><h1>{tit}</h1>{corpo}</main>"
+        f"<footer><span>{rodape}</span><b>{n}</b></footer>"
+        for n, (tit, corpo) in enumerate(pgs, 2)]
 
 
-def tela_inicial():
-    im, d = _pagina()
-    y = _cabecalho(d, t("A TELA INICIAL", "THE HOME SCREEN"))
-    y = captura(im, d, "inicial.jpg", y, t("TV fora do ar no canal 3, e o painel ao lado",
-                                           "the TV off the air on channel 3, with the panel beside it"))
-    y = paragrafo(d, MARGEM, y, t(
-        "É a casa do console: o app abre aqui, e é para cá que você volta ao ejetar um "
-        "cartucho.",
-        "The console's home: the app opens here, and you come back here when you eject "
-        "a cartridge."), LARG_PG - MARGEM * 2) + 20
-    y = secao(d, y, t("No painel", "On the panel"))
-    y = itens(d, y, [
-        (t("Estante de games", "Game shelf"), t(
-            "abre a estante para escolher um jogo (precisa da TV ligada).",
-            "opens the shelf to pick a game (the TV must be on).")),
-        (t("Manual do console", "Console manual"), t(
-            "abre este manual no tubo. Use < página e página > para folhear, e voltar "
-            "para fechar.",
-            "opens this manual on the tube. Use < page and page > to flip through, and "
-            "back to close it.")),
-        (t("Configurações", "Settings"), t(
-            "idioma, vídeo, controles e núcleo.",
-            "language, video, controls and core.")),
-    ], larg_rotulo=280)
-    y = secao(d, y + 10, t("Na TV", "On the TV"))
-    itens(d, y, [
-        ("POWER", t("liga e desliga o tubo, com o aquecimento e o colapso do CRT.",
-                    "turns the tube on and off, with the CRT warm-up and collapse.")),
-        ("VOL- / VOL+", t("volume do som do jogo, com as barrinhas na tela.",
-                          "game sound volume, with the on-screen bars.")),
-        ("CH", t("alterna entre o canal 3 (o do console) e o 4.",
-                 "switches between channel 3 (the console's) and 4.")),
-    ], larg_rotulo=280)
-    _rodape(d, 3)
-    return im
+def fotografar(html, base):
+    """HTML → JPEG de uma página, pelo Chrome sem janela."""
+    folhas = "".join(f'<link rel="stylesheet" href="{(FONTES / f"local_{f}.css").as_uri()}">'
+                     for f in ("Archivo", "ArchivoBlack"))
+    arq, png, jpg = (base.with_suffix(s) for s in (".html", ".png", ".jpg"))
+    arq.write_text(f'<!doctype html><meta charset="utf-8">{folhas}<style>{CSS}</style>'
+                   f"<body>{html}</body>", encoding="utf-8")
+    subprocess.run(
+        [CHROME, "--headless=new", f"--user-data-dir={base}-perfil", "--no-first-run",
+         "--disable-background-networking", "--hide-scrollbars", "--allow-file-access-from-files",
+         f"--window-size={LARG},{ALT}", f"--force-device-scale-factor={ESCALA}",
+         f"--screenshot={png}", arq.as_uri()],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "70", str(png),
+                    "--out", str(jpg)], check=True, stdout=subprocess.DEVNULL)
+    larg, alt = struct.unpack(">II", png.read_bytes()[16:24])
+    return larg, alt, jpg.read_bytes()
 
 
-def estante():
-    im, d = _pagina()
-    y = _cabecalho(d, t("A ESTANTE DE GAMES", "THE GAME SHELF"))
-    y = captura(im, d, "estante.jpg", y, t(
-        "as caixas em pé na prateleira, e o jogo focado no painel",
-        "boxes standing on the shelf, and the focused game on the panel"))
-    y = itens(d, y, [
-        (t("Escolher", "Pick"), t(
-            "clique numa caixa ou ande com o direcional; confirmar insere o cartucho no "
-            "slot do painel.",
-            "click a box or move with the d-pad; confirming inserts the cartridge into "
-            "the panel's slot.")),
-        (t("Buscar", "Search"), t("a busca filtra a estante pelo nome do jogo.",
-                                  "search filters the shelf by game name.")),
-        (t("Favoritos", "Favorites"), t(
-            "Favoritar coloca o jogo na faixa de favoritos, acima da estante.",
-            "Add favorite puts the game in the favorites strip, above the shelf.")),
-        (t("Recentes", "Recent"), t(
-            "os jogados recentemente e o histórico, com o tempo de jogo.",
-            "recently played games and the history, with play time.")),
-    ], larg_rotulo=200)
-    y = secao(d, y + 6, t("O painel do jogo", "The game panel"))
-    y = itens(d, y, [
-        (t("informações", "information"), t("ano, editora e nota do jogo.",
-                                            "the game's year, publisher and rating.")),
-        (t("capa traseira", "back cover"), t("a contracapa — clique para ampliar no tubo.",
-                                             "the back cover — click to zoom in on the tube.")),
-        ("manual", t("o manual do jogo em PDF, aberto no tubo.",
-                     "the game's PDF manual, opened on the tube.")),
-        (t("cartucho", "cartridge"), t("a arte do cartucho, ampliada.",
-                                       "the cartridge art, zoomed in.")),
-    ], larg_rotulo=200)
-    _rodape(d, 4)
-    return im
+def montar_pdf(imagens, titulo):
+    """Um PDF mínimo: uma imagem JPEG por página."""
+    objs = []
 
+    def obj(corpo):
+        objs.append(corpo if isinstance(corpo, bytes) else corpo.encode("latin-1"))
+        return len(objs)
 
-def jogando():
-    im, d = _pagina()
-    y = _cabecalho(d, t("JOGANDO", "PLAYING"))
-    y = captura(im, d, "screenshot.jpg", y, t(
-        "o cartucho assentado no slot, e as chaves do console",
-        "the cartridge seated in the slot, and the console's switches"))
-    y = paragrafo(d, MARGEM, y, t(
-        "Como no aparelho de verdade, o cartucho desce até o slot e o console só liga "
-        "quando você aciona o POWER.",
-        "Just like the real hardware, the cartridge slides into the slot and the console "
-        "only turns on when you flip POWER."), LARG_PG - MARGEM * 2) + 20
-    y = itens(d, y, [
-        ("POWER", t("liga e desliga o console. Ao religar, o jogo continua de onde parou.",
-                    "turns the console on and off. Turn it back on and the game resumes "
-                    "where it left off.")),
-        ("RESET", t("reinicia o jogo, como o botão do console.",
-                    "restarts the game, like the console's button.")),
-        (t("EJETAR", "EJECT"), t(
-            "solta o cartucho — só com o console desligado — e volta para a tela inicial.",
-            "releases the cartridge — only with the console off — and goes back to the "
-            "home screen.")),
-        (t("sessão", "session"), t(
-            "o rodapé do painel conta o tempo de jogo, só com o console ligado.",
-            "the panel's footer counts play time, only while the console is on.")),
-    ], larg_rotulo=200)
-    nota(d, y + 10, t(
-        "O jogo é salvo na pasta saves/. Os savestates ficam nos modais Salvar e "
-        "Carregar, com espaços próprios para cada jogo.",
-        "Game saves go to the saves/ folder. Savestates live in the Save and Load "
-        "dialogs, with their own slots for each game."))
-    _rodape(d, 5)
-    return im
+    def fluxo(cab, dados):
+        return f"<< {cab} /Length {len(dados)} >>\nstream\n".encode() + dados + b"\nendstream"
 
-
-def controles():
-    im, d = _pagina()
-    y = _cabecalho(d, t("CONTROLES", "CONTROLS"))
-    y = paragrafo(d, MARGEM, y, t(
-        "Um controle USB ou Bluetooth funciona assim que é conectado. O teclado também "
-        "joga. Os dois podem ser remapeados em Configurações → controles.",
-        "A USB or Bluetooth controller works as soon as it's connected. The keyboard "
-        "plays too. Both can be remapped in Settings → controls."),
-        LARG_PG - MARGEM * 2) + 30
-    cols = (MARGEM, MARGEM + 300, MARGEM + 560)
-    d.rectangle((MARGEM - 10, y - 10, LARG_PG - MARGEM + 10, y + 46), fill=PRETO)
-    for x, rot in zip(cols, (t("botão do SNES", "SNES button"), t("teclado", "keyboard"),
-                             t("controle", "controller"))):
-        d.text((x + 10, y + 18), rot, font=fonte("Arial Bold.ttf", 26), fill=CREME, anchor="lm")
-    y += 64
-    linhas = [
-        (t("Direcional", "D-pad"), t("setas", "arrows"), t("direcional", "d-pad")),
-        ("B", "Z", t("botão de baixo", "bottom button")),
-        ("A", "X", t("botão da direita", "right button")),
-        ("Y", "A", t("botão da esquerda", "left button")),
-        ("X", "S", t("botão de cima", "top button")),
-        ("L / R", "Q / W", t("ombros", "shoulders")),
-        ("START", "Enter", "start"),
-        ("SELECT", t("Shift direito", "Right Shift"), "back / select"),
-    ]
-    f = fonte("Arial.ttf", 26)
-    for i, linha in enumerate(linhas):
-        if i % 2 == 0:
-            d.rectangle((MARGEM - 10, y - 8, LARG_PG - MARGEM + 10, y + 40), fill=CREME_ESCURO)
-        for j, (x, cel) in enumerate(zip(cols, linha)):
-            d.text((x + 10, y + 16), cel, font=fonte("Arial Bold.ttf", 26) if j == 0 else f,
-                   fill=PRETO if j == 0 else CORPO, anchor="lm")
-        y += 48
-    y = secao(d, y + 40, t("Nos menus", "In menus"))
-    itens(d, y, [
-        (t("Confirmar", "Confirm"), t("A no controle, Enter no teclado — ou um clique.",
-                                      "A on the controller, Enter on the keyboard — or a click.")),
-        (t("Voltar", "Back"), t(
-            "B no controle, Esc no teclado. Na tela inicial, Voltar fecha o app.",
-            "B on the controller, Esc on the keyboard. On the home screen, Back quits "
-            "the app.")),
-        (t("Navegar", "Navigate"), t("o direcional anda pela estante e pelas listas.",
-                                     "the d-pad moves around the shelf and lists.")),
-    ], larg_rotulo=200)
-    _rodape(d, 6)
-    return im
-
-
-def anotacoes():
-    im, d = _pagina()
-    y = _cabecalho(d, t("ANOTAÇÕES", "NOTES"))
-    y = captura(im, d, "anotacoes.jpg", y, t("o livro de duas páginas, com o jogo pausado",
-                                              "the two-page notebook, with the game paused"))
-    y = paragrafo(d, MARGEM, y, t(
-        "O botão de anotações pausa o jogo e abre um livro de duas páginas, guardado "
-        "por jogo.",
-        "The notes button pauses the game and opens a two-page notebook, kept per game."),
-        LARG_PG - MARGEM * 2) + 20
-    itens(d, y, [
-        ("Cheats", t(
-            "códigos selecionados para cada jogo, ligados por checklist. Os ativos "
-            "aparecem no painel.",
-            "hand-picked codes for each game, toggled from a checklist. The active ones "
-            "show on the panel.")),
-        (t("Nota", "Note"), t("texto livre — aqui o teclado entra em cena.",
-                              "free text — this is where the keyboard comes in.")),
-        (t("Capturas", "Screenshots"), t(
-            "15 espaços para prints da tela. Dê nome e fixe os que quiser manter: um "
-            "print fixado não é sobrescrito.",
-            "15 slots for screenshots. Name and pin the ones you want to keep: a pinned "
-            "screenshot is never overwritten.")),
-        (t("Voltar ao jogo", "Back to the game"), t("fecha o livro e despausa.",
-                                                    "closes the notebook and unpauses.")),
-    ], larg_rotulo=240)
-    _rodape(d, 7)
-    return im
-
-
-def artes():
-    im, d = _pagina()
-    y = _cabecalho(d, t("ARTES E MANUAIS", "ART AND MANUALS"))
-    y = paragrafo(d, MARGEM, y, t(
-        "O console não busca nada na internet: as artes dos jogos vêm de imagens suas. "
-        "Dê ao arquivo o mesmo nome da ROM, sem a extensão.",
-        "The console doesn't scrape anything online: game art comes from your own "
-        "images. Give the file the same name as the ROM, without the extension."),
-        LARG_PG - MARGEM * 2) + 20
-    y = nota(d, y, t("Super Jogo (USA).sfc  →  assets/cover/Super Jogo (USA).png",
-                     "Super Game (USA).sfc  →  assets/cover/Super Game (USA).png"))
-    y = itens(d, y, [
-        ("assets/cover/", t(
-            "a capa da caixa, na estante (2D ou caixa 3D com fundo transparente).",
-            "the box cover, on the shelf (2D, or a 3D box with a transparent background).")),
-        ("assets/logo/", t("a logo do jogo, no topo do painel.",
-                           "the game's logo, at the top of the panel.")),
-        ("assets/cartridge/", t("o cartucho que desce no slot.",
-                                "the cartridge that slides into the slot.")),
-        ("assets/backcover/", t("a contracapa, ampliável no tubo.",
-                                "the back cover, zoomable on the tube.")),
-        ("assets/manual/", t("o manual em PDF (Super Jogo (USA).pdf).",
-                             "the PDF manual (Super Game (USA).pdf).")),
-    ], larg_rotulo=280)
-    y = secao(d, y + 10, t("Bom saber", "Good to know"))
-    itens(d, y, [
-        (t("Exemplos", "Examples"), t(
-            "cada pasta traz um example.* com o tamanho e o formato certos — use como "
-            "modelo.",
-            "each folder comes with an example.* in the right size and shape — use it "
-            "as a template.")),
-        (t("Manuais", "Manuals"), t(
-            "o leitor do tubo mostra PDFs escaneados ou feitos de imagens, como este. "
-            "PDFs só de texto aparecem como página não disponível.",
-            "the tube's reader shows scanned or image-based PDFs, like this one. "
-            "Text-only PDFs show up as page not available.")),
-        (t("Nomes", "Names"), t(
-            "ROMs com nome fora do padrão podem ser renomeadas para o padrão No-Intro "
-            "nas configurações — saves, notas e artes vão junto.",
-            "ROMs with non-standard names can be renamed to No-Intro names in settings — "
-            "saves, notes and art move along.")),
-    ], larg_rotulo=200)
-    _rodape(d, 8)
-    return im
-
-
-def configuracoes():
-    im, d = _pagina()
-    y = _cabecalho(d, t("CONFIGURAÇÕES", "SETTINGS"))
-    y = paragrafo(d, MARGEM, y, t(
-        "Os ajustes valem na hora e ficam gravados no config/sixteen.cfg. A tela é "
-        "dividida em seções:",
-        "Changes apply right away and are saved to config/sixteen.cfg. The screen is "
-        "split into sections:"), LARG_PG - MARGEM * 2) + 24
-    grupos = [
-        (t("jogo", "game"), [(t("Controles", "Controls"), t(
-            "a configuração dos controles do jogo.", "the game's control setup."))]),
-        (t("vídeo", "video"), [
-            (t("Tela cheia", "Fullscreen"), t(
-                "ligada por padrão, na resolução nativa do monitor.",
-                "on by default, at the monitor's native resolution.")),
-            (t("Chiado", "Static hiss"), t("o som da estática com a TV fora do ar.",
-                                           "the static's sound with the TV off the air.")),
-            (t("Estante", "Shelf"), t(
-                "móvel de madeira ou expositor de metal da locadora.",
-                "wooden bookcase or metal rental-store rack.")),
-        ]),
-        (t("sistema", "system"), [
-            (t("Atualizações", "Updates"), t("procura versões novas ao abrir o app.",
-                                             "checks for new versions on launch.")),
-            (t("Idioma", "Language"), t("português ou inglês.", "English or Portuguese.")),
-            (t("Núcleo", "Core"), t("baixa ou atualiza o snes9x.",
-                                    "downloads or updates snes9x.")),
-            ("No-Intro", t("renomeia as ROMs para os nomes No-Intro.",
-                           "renames ROMs to their No-Intro names.")),
-        ]),
-        (t("controles", "controls"), [
-            (t("Remapear", "Remap"), t(
-                "clique numa ação e aperte a tecla ou o botão novo; Esc cancela.",
-                "click an action and press the new key or button; Esc cancels.")),
-        ]),
-    ]
-    for nome, lista in grupos:
-        d.rounded_rectangle((MARGEM, y, MARGEM + 210, y + 40), radius=8, fill=ROXO)
-        d.text((MARGEM + 105, y + 20), nome, font=fonte("Arial Bold.ttf", 24),
-               fill=(255, 255, 255), anchor="mm")
-        y = itens(d, y + 56, lista, larg_rotulo=220, tam=24) + 10
-    _rodape(d, 9)
-    return im
-
-
-def ajuda():
-    im, d = _pagina()
-    y = _cabecalho(d, t("PRECISA DE AJUDA?", "NEED HELP?"))
-    duvidas = [
-        (t("A estante não abre", "The shelf won't open"), t(
-            "a estante mora no tubo: ligue a TV no botão POWER dela. Sem o núcleo snes9x "
-            "instalado, a estante e as configurações ficam travadas — baixe o núcleo "
-            "pelo botão do painel.",
-            "the shelf lives on the tube: turn the TV on with its POWER button. Without "
-            "the snes9x core installed, the shelf and settings are locked — download the "
-            "core with the panel's button.")),
-        (t("O jogo não aparece", "A game doesn't show up"), t(
-            "confira se a ROM está em roms/ (.sfc, .smc ou .zip).",
-            "check that the ROM is in roms/ (.sfc, .smc or .zip).")),
-        (t("A arte não aparece", "The art doesn't show up"), t(
-            "o nome do arquivo tem que ser igual ao da ROM, sem extensão. "
-            "Super Jogo.png ↔ Super Jogo.sfc.",
-            "the file name must match the ROM's, without the extension. "
-            "Super Game.png ↔ Super Game.sfc.")),
-        (t("O cartucho não sai", "The cartridge won't eject"), t(
-            "Ejetar só funciona com o console desligado: desligue no POWER do painel "
-            "primeiro.",
-            "Eject only works with the console off: switch it off with the panel's POWER "
-            "first.")),
-        (t("O controle não responde", "The controller doesn't respond"), t(
-            "reconecte e confira o mapeamento em Configurações → controles. Controles "
-            "genéricos às vezes trocam os botões de lugar.",
-            "reconnect it and check the mapping in Settings → controls. Generic "
-            "controllers sometimes swap buttons around.")),
-        (t("Há uma versão nova", "There's a new version"), t(
-            "uma seta verde acende ao lado da versão, no queixo da TV. Clique nela para "
-            "ver as novidades e atualizar.",
-            "a green arrow lights up next to the version, on the TV's chin. Click it to "
-            "see what's new and update.")),
-    ]
-    larg = LARG_PG - MARGEM * 2
-    for pergunta, resposta in duvidas:
-        d.text((MARGEM, y), pergunta, font=fonte("Arial Black.ttf", 30), fill=PRETO)
-        y = paragrafo(d, MARGEM, y + 46, resposta, larg) + 30
-    d.rectangle((0, ALT_PG - 230, LARG_PG, ALT_PG - 120), fill=PRETO)
-    d.text((LARG_PG / 2, ALT_PG - 175), t("bom jogo!", "have fun!"),
-           font=fonte("Arial Black.ttf", 46), fill=CREME, anchor="mm")
-    _rodape(d, 10)
-    return im
+    obj("<< /Type /Catalog /Pages 2 0 R >>")
+    obj("")  # as páginas, preenchidas no fim
+    hexa = ("\ufeff" + titulo).encode("utf-16-be").hex()
+    info = obj(f"<< /Title <{hexa}> /Creator (SixteeN) >>")
+    kids = []
+    for larg, alt, jpg in imagens:
+        img = obj(fluxo(f"/Type /XObject /Subtype /Image /Width {larg} /Height {alt} "
+                        "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpg))
+        cont = obj(fluxo("", b"q 480 0 0 696 0 0 cm /Im0 Do Q"))
+        kids.append(obj(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 696] /Contents {cont} 0 R "
+                        f"/Resources << /XObject << /Im0 {img} 0 R >> >> >>"))
+    objs[1] = (f"<< /Type /Pages /Count {len(kids)} /Kids "
+               f"[{' '.join(f'{k} 0 R' for k in kids)}] >>").encode()
+    saida, pos = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"), []
+    for n, corpo in enumerate(objs, 1):
+        pos.append(len(saida))
+        saida += f"{n} 0 obj\n".encode() + corpo + b"\nendobj\n"
+    xref = len(saida)
+    saida += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    saida += b"".join(f"{p:010} 00000 n \n".encode() for p in pos)
+    saida += (f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R /Info {info} 0 R >>\n"
+              f"startxref\n{xref}\n%%EOF\n").encode()
+    return bytes(saida)
 
 
 def main():
-    global IDIOMA
-    for IDIOMA in ("pt", "en"):
-        paginas = [capa(), comece(), tela_inicial(), estante(), jogando(),
-                   controles(), anotacoes(), artes(), configuracoes(), ajuda()]
-        destino = SAIDA / f"console-manual-{IDIOMA}.pdf"
-        paginas[0].save(destino, save_all=True, append_images=paginas[1:],
-                        resolution=150.0, quality=88,
-                        title=t("SixteeN — Manual do console", "SixteeN — Console manual"))
-        print(f"{destino.name} ok ({destino.stat().st_size // 1024} KB)")
+    versao = next(l.split('"')[1] for l in (RAIZ / "Cargo.toml").read_text().splitlines()
+                  if l.startswith("version"))
+    with tempfile.TemporaryDirectory() as tmp, \
+            ThreadPoolExecutor(4) as pool:
+        for idioma, titulo in (("pt", "SixteeN — Manual do console"),
+                               ("en", "SixteeN — Console manual")):
+            pgs = paginas(idioma, versao)
+            bases = [Path(tmp) / f"{idioma}{i:02}" for i in range(len(pgs))]
+            pdf = montar_pdf(list(pool.map(fotografar, pgs, bases)), titulo)
+            destino = SAIDA / f"console-manual-{idioma}.pdf"
+            destino.write_bytes(pdf)
+            print(f"{destino.name} ok ({len(pdf) // 1024} KB)")
 
 
 if __name__ == "__main__":

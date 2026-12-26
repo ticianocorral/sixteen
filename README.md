@@ -51,8 +51,8 @@ personal, non-commercial project.
   and menu dialogs now open on the tube.
 - **Pin more than one.** Pin several screenshots and notes and flip through
   them in the panel.
-- **Cheats at a glance.** A light above the console shows which cheats are
-  on, and the Cheat Genius screen can be turned off in the settings.
+- **Cheats at a glance.** A light below the console shows how many cheats
+  are on, and the Cheat Genius screen can be turned off in the settings.
 - **Window buttons everywhere.** Close, minimize and maximize on every screen,
   windowed or fullscreen.
 
@@ -123,8 +123,8 @@ bedroom** or an **arcade**. A game with no art becomes a grey cartridge with a
 
 The side panel shows each game's year, publisher, region, cartridge size, play
 time, **IGDB rating** and **HowLongToBeat** times, plus its back cover,
-cartridge and **manual paged inside the TV**. Search, favorites, recently
-played, a history with time per session, and an optional **tonight's pick**
+cartridge and **manual paged inside the TV**. Search, favorites, a
+history with time per session, and an optional **tonight's pick**
 that suggests a game you haven't touched in a while.
 
 | Rental-store metal rack | 90s bedroom | Arcade |
@@ -166,7 +166,7 @@ silent audio streams close so the output can power down.
 - **Screenshot album** for every game.
 - **Cheat Genius** — a 90s-accessory-style cheat screen before the game, with
   each game's cheat list and a pad for your own Game Genie and RAM codes.
-- **Console manual** — SixteeN's own 10-page manual, opened inside the TV.
+- **Console manual** — SixteeN's own 11-page manual, opened inside the TV.
 - English and Brazilian Portuguese interface.
 
 ## Download
