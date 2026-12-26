@@ -123,8 +123,8 @@ bedroom** or an **arcade**. A game with no art becomes a grey cartridge with a
 
 The side panel shows each game's year, publisher, region, cartridge size, play
 time, **IGDB rating** and **HowLongToBeat** times, plus its back cover,
-cartridge and **manual paged inside the TV**. Search, favorites, recently
-played, a history with time per session, and an optional **tonight's pick**
+cartridge and **manual paged inside the TV**. Search, favorites, a
+history with time per session, and an optional **tonight's pick**
 that suggests a game you haven't touched in a while.
 
 | Rental-store metal rack | 90s bedroom | Arcade |

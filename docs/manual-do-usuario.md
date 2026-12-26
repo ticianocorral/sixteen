@@ -1,6 +1,6 @@
 # SixteeN — Manual do Usuário
 
-*Compatível com a versão 1.6.x do app. Última atualização deste manual: 31/10/2026.*
+*Compatível com a versão 3.0.x do app. Última atualização deste manual: 26/12/2026.*
 
 Bem-vindo! Este manual explica, passo a passo e sem termos técnicos, como
 usar o SixteeN: um console de Super Nintendo inteiro desenhado na
@@ -19,7 +19,7 @@ de cartuchos. Se você já usou um SNES de verdade, vai se sentir em casa.
 6. [A estante de jogos](#6-a-estante-de-jogos)
 7. [Jogando](#7-jogando)
 8. [Salvando seu progresso](#8-salvando-seu-progresso)
-9. [Anotações: o livro de pausa](#9-anotações-o-livro-de-pausa)
+9. [Anotações: o caderno](#9-anotações-o-caderno)
 10. [Cheats (códigos de trapaça)](#10-cheats-códigos-de-trapaça)
 11. [Configurações](#11-configurações)
 12. [Atualizações](#12-atualizações)
@@ -38,12 +38,13 @@ inteiro é desenhado como um console de verdade:
 
 - Uma **TV de tubo** (com aquele visual de TV antiga, "chiando") onde o
   jogo aparece.
-- Um **painel lateral** com as chaves **POWER** e **RESET**, o botão
-  **EJETAR** e o slot onde o cartucho do jogo entra com animação e som.
+- Um **painel lateral** com a logo do jogo, os comandos, as notas que você
+  fixou e o console: as chaves **POWER** e **RESET**, o botão **EJETAR** e o
+  slot onde o cartucho entra com animação e som.
 - Uma **estante de jogos** com capas, busca, favoritos e histórico.
 
 **Importante:** o app **não vem com jogos**. Ele é só o console — os jogos
-(arquivos chamados de *ROMs*) você coloca você mesmo, igual aos cartuchos
+(arquivos `.sixt` ou *ROMs*) você coloca você mesmo, igual aos cartuchos
 de antigamente.
 
 Funciona com **mouse e controle (gamepad)** para quase tudo. O teclado é
@@ -59,12 +60,20 @@ projeto no GitHub. Baixe o arquivo do seu sistema:
 
 | Sistema | Arquivo | Como instalar |
 |---|---|---|
-| macOS | `SixteeN-…-macos.dmg` | Abra o .dmg e arraste o **SixteeN** para a pasta Aplicativos |
-| Windows | `SixteeN-…-windows-x86_64.zip` | Descompacte o zip numa pasta de sua escolha e execute `sixteen.exe` |
-| Linux | `SixteeN-…-linux-x86_64.AppImage` | Marque o arquivo como executável e dê dois cliques nele |
+| macOS 12+ (Apple Silicon) | `SixteeN-…-macos.dmg` | Abra o .dmg e arraste o **SixteeN** para a pasta Aplicativos |
+| Windows 10+ | `SixteeN-…-windows-x86_64.zip` | Descompacte o zip numa pasta de sua escolha e execute `sixteen.exe` |
+| Linux / Steam Deck | `SixteeN-…-linux-x86_64.AppImage` ou `.flatpak` | Marque o AppImage como executável e dê dois cliques nele, ou instale o Flatpak |
 
 Não precisa instalar mais nada: o app já traz consigo tudo o que precisa
 para abrir e desenhar a tela.
+
+O app não é assinado pela Apple nem pela Microsoft, então o sistema pede uma
+confirmação na primeira vez:
+
+- **macOS:** abra o app, vá em *Ajustes do Sistema → Privacidade e Segurança*
+  e clique em **Abrir Mesmo Assim**.
+- **Windows:** no aviso do SmartScreen, clique em *Mais informações* →
+  **Executar assim mesmo**.
 
 > **O app se atualiza sozinho** — a partir da versão baixada, as próximas
 > atualizações aparecem dentro do próprio app (veja a
@@ -77,9 +86,11 @@ para abrir e desenhar a tela.
 Na primeira vez que abrir, o app **cria sozinho as pastas** onde tudo será
 guardado (jogos, saves, configurações):
 
-- **macOS:** dentro de **Documentos**, na pasta `SixteeN`
+- **macOS:** em `~/Library/Application Support/SixteeN`. No Finder, use *Ir → Ir para
+  a Pasta…* e cole esse caminho
 - **Windows:** na mesma pasta onde o `sixteen.exe` está
-- **Linux:** em `~/.local/share/SixteeN`
+- **Linux:** em `~/.local/share/SixteeN` (no Flatpak,
+  `~/.var/app/io.github.ticianocorral.sixteen/data/SixteeN`)
 
 Você vai receber as boas-vindas na própria TV: a tela
 **"bem-vindo ao sixteen"** avisa que faltam dois downloads — é só
@@ -92,7 +103,7 @@ clicar nos botões ali mesmo:
    os nomes certos.
 
 Os dois botões viram **"instalado"** em verde quando terminam. Aí é só
-clicar em **"continuar"**.
+clicar em **"bora jogar"**.
 
 > Sem internet? Dá para fazer depois: o download do núcleo também fica no
 > menu **Configurações → sistema**, e o arquivo do núcleo pode ser
@@ -102,37 +113,52 @@ clicar em **"continuar"**.
 
 ## 4. Colocando seus jogos
 
-Os jogos são arquivos de ROM do Super Nintendo. Para adicioná-los:
+Os jogos são arquivos **`.sixt`** ou ROMs do Super Nintendo. Para
+adicioná-los:
 
 1. Abra a pasta do app (a mesma que o app criou na primeira execução —
-   no macOS fica em **Documentos/SixteeN**).
-2. Copie suas ROMs para dentro da subpasta **`roms/`**.
+   no macOS, `~/Library/Application Support/SixteeN`).
+2. Copie seus jogos para dentro da subpasta **`roms/`**.
 3. Volte ao app e clique em **"atualizar"** na estante (ou feche e abra a
    estante de novo).
 
-**Formatos aceitos:** `.sfc`, `.smc`, `.fig`, `.swc`, `.bs`, `.st`,
+**Formatos aceitos:** `.sixt`, `.sfc`, `.smc`, `.fig`, `.swc`, `.bs`, `.st`,
 `.bin` e `.zip` (com a ROM dentro). Se o jogo estiver zipado, não precisa
 descompactar.
 
 **A estante aceita subpastas:** pode organizar por gênero, ano, ou do
 jeito que quiser dentro de `roms/` — o app encontra tudo.
 
-### Deixando a estante bonita (opcional)
+### O cartucho digital: `.sixt`
 
-Cada jogo pode ganhar arte sua. Dentro de `assets/` há pastas para isso —
+Um arquivo `.sixt` é o jogo inteiro: a ROM, a caixa, a logo, o cartucho, a
+contracapa, o manual e a ficha (ano, editora, notas). Copie um arquivo e o
+jogo vai completo. Os saves ficam fora dele, em `saves/`.
+
+Para transformar uma ROM solta em `.sixt`, escolha o jogo na estante e clique
+em **"Criar .sixt"** no painel. O app junta a ROM com as artes e o manual que
+estiverem em `assets/`. Nada é apagado: a ROM original vai para
+`backup-2.0/roms/`.
+
+### Artes de uma ROM solta (opcional)
+
+Cada ROM solta pode ganhar arte sua. Dentro de `assets/` há pastas para isso —
 basta nomear a imagem **exatamente igual ao arquivo da ROM** (sem a
 extensão):
 
 | Pasta | O que mostra |
 |---|---|
-| `assets/cover/` | Capa na estante (desenhada deitada, estilo paisagem) |
+| `assets/cover/` | A caixa na estante |
 | `assets/logo/` | Logo do jogo no painel lateral |
 | `assets/cartridge/` | O cartucho que entra no slot do console |
 | `assets/backcover/` | A contracapa (versão de trás da caixa) |
-| `assets/manual/` | O manual do jogo em PDF, para folhear na TV |
+| `assets/manual/` | O manual do jogo, para folhear na TV: um PDF, ou uma pasta com uma imagem por página |
 
 Exemplo: para o jogo salvo como `roms/Super Mario World (USA).sfc`, a capa
 deve se chamar `assets/cover/Super Mario World (USA).png` (ou `.jpg`).
+
+Logos escuras ganham sozinhas um contorno claro, para não sumirem no fundo
+preto do painel.
 
 Sem arte o app funciona normalmente: o jogo aparece na estante como um
 cartucho cinza genérico, com uma etiqueta de papel colada e o nome e o ano
@@ -146,15 +172,17 @@ mesmo durex.
 Esta é a "sala do console": a TV fora do ar (aquela estática com o selo
 verde **CH 3**) e o painel sem cartucho. Nela você encontra:
 
-- **"Estante de games"** — o botão principal, na altura do slot. Abre a
+- **"Estante de games"** — o botão roxo, no alto do painel. Abre a
   estante para escolher um jogo (é o equivalente a pegar um cartucho na
   estante).
-- **"Manual do console"** — logo acima de Configurações: abre no tubo o
+- **"Manual do console"** — logo abaixo dele: abre no tubo o
   manual do próprio SixteeN (11 páginas, no idioma da interface). As setas
   ou os botões **< página**/**página >** folheiam; **voltar** fecha.
-- **"Configurações"** — no pé do painel.
+- **"Configurações"** — controles, imagem, som, estante e sistema.
+- O **console**, com o slot vazio, e no rodapé do painel a versão do app e do
+  núcleo.
 - Os **controles da TV** no queixo: **POWER** liga e desliga o tubo,
-  **VOL –/+** muda o volume e o **seletor de canal** — o botão giratório
+  **VOLUME –/+** muda o som e o **seletor de canal** — o botão giratório
   com o 3 e o 4 impressos — troca o canal com um clique. O console sai no
   canal 3; no **canal 4** a TV pega só a borda do sinal, como no canal
   vizinho do modulador de verdade — imagem fraca e com neve, cor sumindo,
@@ -162,20 +190,20 @@ verde **CH 3**) e o painel sem cartucho. Nela você encontra:
   se quiser a nostalgia completa.
 - **MENU** abre o menu de imagem da TV, em letras verdes: **brilho**,
   **contraste**, **cor** e **nitidez**. Cada toque no MENU passa para o
-  próximo item (depois do último, fecha); com o menu aberto, **VOL –/+**
+  próximo item (depois do último, fecha); com o menu aberto, **VOLUME –/+**
   ajustam o item em vez do volume. Os ajustes mexem no filtro da imagem do
   jogo de verdade e ficam salvos. O menu fecha sozinho depois de alguns
-  segundos parado. (A tecla MENU fica à esquerda do POWER e só aparece quando
-  a janela tem espaço no queixo.)
+  segundos parado.
 - O vidro estala de leve algumas vezes nos primeiros minutos depois de
   ligar a TV, enquanto esquenta.
 - O vidro da TV tem um brilho de luz: uma mancha difusa no alto à
   esquerda, uma faixa diagonal e um aro claro na borda, acompanhando a
   curva do tubo (ligada ou desligada).
-- O **nome do console** no queixo da TV, com a versão do app e do núcleo.
-  **Setas verdes** acendem ao lado quando existe atualização do app ou do
-  núcleo — clique nelas para atualizar (veja a [seção 12](#12-atualizações)).
-- O **X** no canto fecha o app; o **–** minimiza.
+- A **logo do SixteeN** no queixo da TV. **Setas verdes** acendem ao lado dela
+  quando existe atualização do app ou do núcleo — clique nelas
+  para atualizar (veja a [seção 12](#12-atualizações)).
+- Os três botões no canto da TV **fecham**, **minimizam** e **maximizam** o
+  app. Eles aparecem em todas as telas, também em tela cheia.
 
 > Com um controle conectado: aperte **A** para abrir a estante. O botão
 > **B** na tela inicial encerra o app.
@@ -184,12 +212,12 @@ verde **CH 3**) e o painel sem cartucho. Nela você encontra:
 
 ## 6. A estante de jogos
 
-A estante aparece **dentro da TV**, como uma gaveta de cartuchos. De cima
-para baixo:
+A estante aparece **dentro da TV**, com as caixas em pé num móvel à sua
+escolha (veja a [seção 11](#11-configurações)). De cima para baixo:
 
 - **Favoritos** — os jogos que você marcou com estrela (o painel da
   direita tem o botão **"Favoritar"**; a estrela aparece no canto da capa).
-- **Jogados recentemente** — os últimos 8 jogos que você rodou.
+
 - **Todos os jogos** — a coleção completa, em ordem alfabética.
 
 ### Navegação
@@ -198,7 +226,7 @@ para baixo:
 |---|---|---|
 | Escolher jogo | Clique para selecionar; clique de novo para abrir | Direcionais para andar, **A** para abrir |
 | Voltar à tela inicial | Botão **"Voltar"** | **B** |
-| Passar página | Setinhas das faixas | LB / RB |
+| Passar página | Setinhas da faixa de favoritos | LB / RB |
 | Rolar a lista | Roda do mouse | Direcionais |
 
 ### Busca
@@ -213,12 +241,17 @@ estiver copiado. Para limpar o filtro, apague o texto e aperte Enter.
 Ao selecionar um jogo, o painel da direita mostra as informações dele em
 **abas**:
 
-- **informações** — ano de lançamento, editora, desenvolvedor, gênero,
-  tamanho do cartucho ("32 megas") e o tempo total que você jogou.
+- **informações** — ano de lançamento, editora, região, tamanho do cartucho
+  ("32 megas"), o tempo total que você jogou, a nota da **IGDB** e quanto o
+  jogo dura, pelo **HowLongToBeat**.
 - **capa traseira** e **cartucho** — clique na imagem para ver em tela
   cheia.
-- **manual** — se você colocou um PDF do manual em `assets/manual/`, dá
-  para **folhear o manual na TV**: tem botão de avançar e voltar página.
+- **manual** — se o jogo tem manual (dentro do `.sixt` ou em
+  `assets/manual/`), dá para **folhear na TV**: tem botão de avançar e voltar
+  página. Só aparecem PDFs feitos de imagens; os só de texto não abrem.
+
+No pé do painel ficam **"Favoritar"**, **"Configurações"** e **"Voltar"** — e
+**"Criar .sixt"**, quando o jogo é uma ROM solta.
 
 ### Histórico
 
@@ -254,9 +287,9 @@ página de couro — com a legenda que você escreveu e o nome do jogo embaixo.
 
 Sem nenhum print ainda, o álbum mostra uma dica: tire prints durante o
 jogo com o botão **Print** do painel. O álbum só mostra as fotos; para
-apagar ou trocar uma, use o livro de pausa (seção 9).
+apagar ou trocar uma, use o caderno (seção 9).
 
-> **Estante vazia?** Se aparecer "nenhuma rom encontrada", é porque a
+> **Estante vazia?** Se aparecer "sua estante está vazia", é porque a
 > pasta `roms/` está vazia (ou o app está apontando para outra pasta —
 > veja a [seção 14](#14-onde-ficam-seus-arquivos)).
 
@@ -269,18 +302,26 @@ O ritual é o de um console de verdade:
 1. Na estante, clique no jogo — **o cartucho entra no slot** com
    animação e o clique de encaixe (se o jogo tiver arte de cartucho).
 2. A TV fica fora do ar: o console está **desligado**.
-3. Clique na chave **POWER** — o console liga e o jogo aparece na TV.
-4. Para **pausar e mexer nas anotações**, clique em **"Anotações"** na
-   lista de comandos (veja a [seção 9](#9-anotações-o-livro-de-pausa)).
-5. Para sair: desligue com **POWER** e clique em **EJETAR** — o cartucho
+3. Clique na chave **POWER** — o console liga.
+4. O **Cheat Genius** aparece antes do jogo: aperte **Start** para jogar
+   (veja a [seção 10](#10-cheats-códigos-de-trapaça)).
+5. Para **pausar e mexer nas anotações**, clique em **"Notas"** nos
+   comandos (veja a [seção 9](#9-anotações-o-caderno)).
+6. Para sair: desligue com **POWER** e clique em **EJETAR** — o cartucho
    sai e você volta à tela inicial.
 
-### As chaves do painel
+### O painel
+
+De cima para baixo: a **logo** do jogo, os **comandos** (Notas, Print, Salvar
+e Carregar), as **notas fixadas**, o **console** com o cartucho e, no rodapé,
+a **sessão** à esquerda e o aviso dos **cheats** à direita.
+
+### As chaves do console
 
 | Chave | O que faz |
 |---|---|
 | **POWER** | Liga e desliga. **Desligar não perde o lugar**: religar o console retoma o jogo exatamente de onde parou (enquanto o app estiver aberto). |
-| **RESET** | Reinicia o jogo do começo (a chave volta sozinha, como no SNES real). |
+| **RESET** | Reinicia o jogo do começo (a chave volta sozinha, como no SNES real). O **POWER** fica na posição. |
 | **EJETAR** | Tira o cartucho e volta à tela inicial. **Só funciona com o console desligado** — com ele ligado, o botão "trava" de propósito, para você não perder progresso. |
 
 No rodapé do painel há o cronômetro **"sessão"**: é o tempo que você está
@@ -375,7 +416,7 @@ de sempre.
 ### 2. Save states (a "foto" do momento)
 
 Uma foto completa do jogo em qualquer instante — até no meio de um pulo.
-No painel, na lista de **"comandos"**:
+No painel, nos **comandos**:
 
 - **"Salvar"** abre a lista de slots (0 a 9). Clique num slot para gravar.
 - **"Carregar"** abre a mesma lista; slots vazios aparecem apagados.
@@ -385,37 +426,38 @@ Cada jogo tem seus próprios 10 slots. Os arquivos ficam na pasta
 
 ---
 
-## 9. Anotações: o livro de pausa
+## 9. Anotações: o caderno
 
-Clique em **"Anotações"** nos comandos: o jogo pausa e abre um **livro de
-duas páginas** por cima da TV.
+Clique em **"Notas"** nos comandos: o jogo pausa e abre um **caderno de duas
+páginas** dentro da TV.
 
 **Página esquerda — anotações de texto.** São 15 slots (01 a 15) para
 dicas suas, senhas de fase, o que quiser:
 
 - **"Escrever"** (ou "Editar") abre a digitação — o teclado entra em ação;
-  Enter salva, Esc cancela. Cada anotação cabe em 240 caracteres.
-- **"Fixar"** destaca uma anotação: o que está fixado aparece no painel
-  do console enquanto você joga, em "notas fixadas" — o print grande, numa
-  moldura com o nome embaixo, e o texto inteiro num papel amarelo. Se o
-  painel não tiver espaço para tudo, a foto encolhe e o texto termina em
-  "...".
+  Enter salva, Esc cancela. Cada anotação cabe em 120 caracteres; as
+  mais longas, de versões antigas, continuam inteiras.
+- **"Fixar"** leva a anotação para o painel, em "notas fixadas", num papel
+  amarelo. Dá para fixar quantas quiser: aparece uma por vez, e as setas
+  passam para as outras. **"Desafixar"** tira de lá.
 - **"Apagar"** limpa o slot (um slot fixado não apaga — desfixe primeiro).
 
-**Página direita — álbum de prints.** Também são 15 slots, agora de
-capturas de tela do jogo:
+**Página direita — prints.** Também são 15 slots, agora de capturas de tela
+do jogo:
 
-- **"Fixar"** deixa o print visível no painel durante o jogo.
+- **"Fixar"** deixa o print no painel durante o jogo, ao lado da anotação.
+  Também dá para fixar vários e trocar pelas setas. Um print fixado não é
+  sobrescrito.
 - **"Nomear print"** dá uma legenda de até 40 letras.
 
-**Como capturar um print:** clique em **"Printscreen"** nos comandos. O
+**Como capturar um print:** clique em **"Print"** nos comandos. O
 app pergunta **"Onde salvar o print?"** — escolha o slot, dê um nome se
-quiser, e pronto. Se os 15 slots já estiverem ocupados, o botão avisa
-("Printscreen: sem espaço").
+quiser, e pronto. Se os 15 slots já estiverem fixados, não há onde guardar:
+desafixe um antes.
 
-Para voltar ao jogo, clique em **"Continuar"**.
+Para voltar ao jogo, clique em **"Voltar ao jogo"**.
 
-**No controle:** abra o livro pelo Menu do jogo (Select + Start →
+**No controle:** abra o caderno pelo Menu do jogo (Select + Start →
 "Anotações"). **←/→** passam os prints, **LB/RB** passam as anotações de
 texto, **X** fixa o print, **Y** nomeia, **Start** escreve a anotação,
 **Select** fixa a anotação e **B** volta ao jogo. Ao escrever, **Start**
@@ -446,8 +488,8 @@ vários juntos com `+`. Código inválido é recusado na hora. Seus códigos
 ficam guardados por jogo e voltam no topo da lista. Para mudar os cheats
 durante o jogo, aperte **RESET** — como no aparelho de verdade.
 
-Logo acima do console, o painel mostra sempre os cheats que estão valendo: luz verde, quantos e
-quais ("2 cheats ligados"), ou "Nenhum cheat ligado". Com o Cheat Genius na
+Abaixo do console, à direita, o painel mostra sempre quantos cheats estão
+valendo: uma luz verde e "2 cheats ligados", ou "Nenhum cheat ligado". Com o Cheat Genius na
 tela ele acende na hora em que você liga um código e diz qual botão do seu
 controle ou teclado liga — o **A** da tela é o do Super Nintendo (no
 controle do Xbox, o botão **B**; no teclado, a tecla **X**). A escolha fica
@@ -471,21 +513,21 @@ cinco seções na coluna; tudo vale na hora e é salvo ao sair. **Voltar** sai
 das configurações de qualquer seção.
 
 ### controles
-- O **controle de Super Nintendo** aparece desenhado na TV: o botão da
-  linha escolhida fica marcado e o que você aperta acende.
-- A primeira linha, **Mapear**, escolhe o que configurar: **teclado**,
-  **controle 1** ou **controle 2** (setas esquerda/direita ou clique). Cada
-  um tem o seu mapa — o controle 2 não precisa ser igual ao 1.
-- Clique num botão da lista e **aperte a tecla (no teclado) ou o botão (no
+- O **controle de Super Nintendo** aparece desenhado na TV, com a tecla ou o
+  botão de cada comando ao lado. O escolhido fica marcado e o que você aperta
+  acende.
+- No alto, escolha o que configurar: **teclado**, **controle 1** ou
+  **controle 2**. Cada um tem o seu mapa — o controle 2 não precisa ser igual ao 1.
+- Clique num botão do desenho e **aperte a tecla (no teclado) ou o botão (no
   controle escolhido)** — Esc ou um clique cancelam. Os botões aparecem com
   o nome impresso no seu controle (Xbox, PlayStation ou Nintendo).
 - Se você usar uma tecla ou botão que já era de outra ação, **as duas
   trocam** e um aviso embaixo do controle conta o que mudou.
-- **Configurar tudo em sequência** — pede um botão de cada vez, de Cima até
+- **Configurar tudo, um a um** — pede um botão de cada vez, de Cima até
   Select.
 - **Testar botões** — tudo o que você aperta só acende no desenho. Sai com
   Esc, um clique ou **Start + Select** juntos.
-- **Restaurar padrão (deste aparelho)** — aperte duas vezes para voltar ao
+- **Restaurar padrão** — aperte duas vezes para voltar ao
   mapa de fábrica do aparelho escolhido.
 - Os botões do **console** (Power, Reset, Ejetar...) e da **interface** não
   mudam — só os botões de jogar. Brilho, contraste, cor e nitidez ficam no
@@ -495,6 +537,8 @@ das configurações de qualquer seção.
 - **Mau contato do cartucho** — *desligado* (padrão), *raro* ou *anos 90*:
   a chance de o primeiro POWER não subir o jogo até você soprar o cartucho
   (veja [Mau contato](#mau-contato-soprar-o-cartucho)).
+- **Cheat Genius ao ligar o jogo** — *ligado* (padrão) ou *desligado*: sem
+  ele, o jogo abre direto e sem cheats.
 - **Soprar no microfone** — *desligado* (padrão) ou *ligado*: na cena do
   sopro, soprar no microfone de verdade limpa os contatos (Steam Deck, ROG
   Ally, notebook).
@@ -550,7 +594,8 @@ das configurações de qualquer seção.
 O app cuida das próprias atualizações — nunca aparece janela nenhuma no
 meio do jogo:
 
-- **Setas verdes** acendem no queixo da TV (na tela inicial) quando há
+- **Setas verdes** acendem no queixo da TV, ao lado da logo (na tela
+  inicial), quando há
   atualização do **app** ou do **núcleo**.
 - **Seta do app:** abre uma tela com as novidades da versão e o botão
   **"atualizar"**. O app baixa, instala e o botão vira
@@ -593,7 +638,7 @@ pasta**:
 
 | Sistema | Pasta |
 |---|---|
-| macOS | `Documentos/SixteeN` |
+| macOS | `~/Library/Application Support/SixteeN` |
 | Windows | a pasta onde o `sixteen.exe` está |
 | Linux | `~/.local/share/SixteeN` |
 
@@ -603,10 +648,12 @@ Dentro dela:
 |---|---|
 | `roms/` | **Seus jogos** — coloque aqui |
 | `core/` | O núcleo snes9x (baixado pelo app) |
-| `assets/` | Capas, logos, cartuchos, contracapas e manuais dos jogos |
+| `assets/` | Capas, logos, cartuchos, contracapas e manuais das ROMs soltas |
 | `saves/` | Progresso: memória dos jogos, save states, cheats ligados, tempo jogado |
 | `notes/` | Anotações de texto e os prints de cada jogo |
 | `config/` | Preferências do app (`sixteen.cfg`), catálogo de nomes e cache |
+| `cache/` | Miniaturas das capas (pode apagar: o app refaz) |
+| `backup-2.0/` | As ROMs originais dos jogos que viraram `.sixt` |
 | `update/` | Pacote de atualização baixado (some após aplicar) |
 
 **Para passar o acervo para outro computador:** copie a pasta inteira
@@ -621,12 +668,13 @@ saves, notas, artes e preferências.
 |---|---|
 | **"Para jogar é necessário baixar o núcleo snes9x"** | O "cérebro" dos jogos não está instalado. Clique no botão de baixar (na tela inicial ou em Configurações → sistema). |
 | **"núcleo não encontrado"** ao abrir um jogo | O arquivo do núcleo sumiu de `core/`. Baixe de novo pelo app. |
-| **"nenhuma rom encontrada"** | A pasta `roms/` está vazia. Coloque suas ROMs lá e clique em "atualizar" na estante. Confira se está na pasta certa (veja a seção 14). |
+| **"sua estante está vazia"** | A pasta `roms/` está vazia. Coloque seus jogos lá e clique em "atualizar" na estante. Confira se está na pasta certa (veja a seção 14). |
 | **EJETAR não faz nada** | O console está ligado. Desligue com POWER primeiro — é uma proteção de propósito. |
 | **O jogo não aparece com arte/capa** | Os arquivos de arte precisam ter exatamente o mesmo nome da ROM (sem extensão) e estar nas pastas certas de `assets/`. |
 | **A atualização baixou mas o app não mudou** | Feche e abra o app: o pacote pendente em `update/` é aplicado na abertura. |
 | **Sem som na TV fora do ar** | Normal: o chiado da estática é opcional — ligue em Configurações → imagem e som. |
-| **O jogo vai "lento" ou instável** | Diminua o Run-ahead em Configurações → jogo (ou ponha 0). |
+| **Tela cheia de lixo ou preta ao ligar** | É o mau contato (Configurações → jogo): desligue, ejete, sopre e insira de novo. |
+| **Imagem com chuvisco** | Volte a TV para o canal 3. O visual de antena também treme um pouco: troque em Configurações → imagem e som. |
 
 **Última ferramenta:** com o app fechado, você pode apagar (ou renomear)
 subpastas específicas para "zerar" uma parte sem perder o resto — por
