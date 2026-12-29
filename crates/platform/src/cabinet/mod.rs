@@ -644,6 +644,8 @@ pub enum PanelSection {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ShelfButton {
+    /// "Jogar", logo abaixo da logo: abre o jogo escolhido.
+    Play,
     Back,
     Settings,
     /// Pula o corpo do painel para uma seção (plan revision: no lugar das
@@ -896,6 +898,8 @@ pub struct IgdbSection {
 pub struct ShelfPanelInfo {
     pub title: String,
     pub logo_img: Option<u64>,
+    /// O botão "Jogar" abaixo da logo (há um jogo escolhido).
+    pub play: bool,
     pub cartridge_img: Option<u64>,
     pub backcover_img: Option<u64>,
     pub release: Option<String>,

@@ -703,6 +703,7 @@ fn empty_panel() -> sixteen_platform::ShelfPanelInfo {
         manual_first_page: None,
         title: String::new(),
         logo_img: None,
+        play: false,
         cartridge_img: None,
         backcover_img: None,
         release: None,

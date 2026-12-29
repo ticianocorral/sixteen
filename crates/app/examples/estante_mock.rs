@@ -150,6 +150,7 @@ fn main() -> anyhow::Result<()> {
     cab.set_shelf_panel(ShelfPanelInfo {
         title: "Donkey Kong Country".to_string(),
         logo_img: Some(DKC_ID),
+        play: true,
         cartridge_img: None,
         backcover_img: None,
         release: Some("1994".to_string()),

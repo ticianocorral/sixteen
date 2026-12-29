@@ -1,16 +1,16 @@
-//! The whole thing: idle → selector → game → idle → …, in one process, no
+//! The whole thing: idle → selector → game → selector → …, in one process, no
 //! shell glue, no installation. Portable: `roms/`, `core/`, `assets/`,
 //! `saves/`, `notes/` and a `config/` folder (sixteen.cfg, nointro.dat,
 //! library.json, hashcache.json) all live in one root (see
 //! `sixteen_app::dirs`) — drop `.sixt` files or ROMs in `roms/` and go.
 //!
 //! The idle screen (TV off, "Estante de games"/"Configurações" in the
-//! side panel) is the app's home: it's what you see at startup, after backing
-//! out of the shelf, and after ejecting a game — only closing the window
-//! ends the app. Nothing here uses the keyboard (plan revision:
-//! mouse/gamepad only) — in a game, the panel's Power button powers off
+//! side panel) is the app's home: it's what you see at startup and after
+//! backing out of the shelf — only closing the window ends the app. Nothing
+//! here uses the keyboard (plan revision: mouse/gamepad only) — in a game,
+//! the panel's Power button powers off
 //! (state, saves, TV to snow) and back on again, and Eject only takes once
-//! off, landing back on the idle screen (plan §3.3). "Configurações" (idle
+//! off, landing back on the shelf (plan §3.3). "Configurações" (idle
 //! screen or shelf) opens settings (controls, game, picture and
 //! sound, shelf, system) — see `sixteen_app::settings`.
 //!
@@ -139,12 +139,12 @@ const HELP: &str = "sixteen [--core <lib>] [--config sixteen.cfg]\n\
 \x20      [--debug-idle-shot --shot out.bmp]\n\
 \x20      [--smoke [--smoke-frames N]]\n\
 \n\
-Home screen (TV off) → shelf → game → home, one process. Mouse or gamepad;\n\
+Home screen (TV off) → shelf → game → shelf, one process. Mouse or gamepad;\n\
 the keyboard only plays the game and types text. \"Game shelf\" on the home\n\
-screen opens the shelf; home is what you land on at startup, after backing\n\
-out of the shelf, and after ejecting a game. In a game, the panel's Power\n\
-button powers off (saves, TV to snow) and back on again; Eject only takes\n\
-once off, back to home.\n\
+screen opens the shelf; home is what you land on at startup and after\n\
+backing out of the shelf. In a game, the panel's Power button powers off\n\
+(saves, TV to snow) and back on again; Eject only takes once off, back to\n\
+the shelf.\n\
 \"Settings\" (home screen or shelf) covers controls, game, picture & sound,\n\
 shelf and system (language, snes9x core, updates) — saved straight to\n\
 sixteen.cfg. Closing the window ends the app.\n\
@@ -489,12 +489,12 @@ fn main() -> Result<()> {
             };
             match outcome {
                 // The power-off ritual (desligar, snow, wait for eject)
-                // already ran inside run_game — the idle screen just eases
-                // in over what it left (plan §3.3, "a estante entra por
-                // cima" now applies to the idle screen, not the shelf).
+                // already ran inside run_game — the shelf just eases in over
+                // what it left (plan §3.3, "a estante entra por cima").
                 GameExit::Ejected { static_level } => {
-                    idle_static = static_level;
-                    break 'shelf;
+                    cab.clear_panel();
+                    shelf_opts.fade_in = Some(static_level);
+                    continue 'shelf;
                 }
                 GameExit::Quit => break 'app,
             }

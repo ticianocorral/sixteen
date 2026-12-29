@@ -1,7 +1,7 @@
 //! O painel lateral da estante, igual ao board "DeckShelf" do protótipo:
 //! logo do jogo, abas num controle segmentado, a ficha chave/valor, os
-//! blocos IGDB e HowLongToBeat lado a lado e, embaixo, Favoritar (roxo) e
-//! Configurações | Voltar. Medidas em px do protótipo (painel de 320 com
+//! blocos IGDB e HowLongToBeat lado a lado e, embaixo, Favoritar e
+//! Configurações | Voltar. O roxo de destaque é do Jogar, sob a logo. Medidas em px do protótipo (painel de 320 com
 //! 20 de respiro, coluna com 14 entre blocos).
 
 use super::ui_font::{ellipsize, measure, Fonts, Ui};
@@ -106,7 +106,7 @@ pub(super) fn soft_button(
     r
 }
 
-/// O botão roxo de destaque (Favoritar): degradê, sombra de 2 px e o fio
+/// O botão roxo de destaque (Jogar): degradê, sombra de 2 px e o fio
 /// claro em cima.
 pub(super) fn accent_button(
     font: &mut Fonts,
@@ -178,7 +178,7 @@ pub(super) fn draw_shelf_panel(
         };
         buttons.push((
             ShelfButton::ToggleFavorite,
-            accent_button(font, canvas, r, label),
+            soft_button(font, canvas, r, label, true),
         ));
         top_of_actions = r.y() - 8;
     }
@@ -234,6 +234,19 @@ pub(super) fn draw_shelf_panel(
         }
     }
     cy += GAP;
+
+    if panel.play {
+        let r = Rect::new(x, cy as i32, w as u32, 40);
+        buttons.push((
+            ShelfButton::Play,
+            accent_button(font, canvas, r, tr!("Play", "Jogar")),
+        ));
+        cy += 42.0 + GAP;
+        // O histórico: só o jogo da linha e o botão, sem a ficha.
+        if panel.favorite.is_none() {
+            return buttons;
+        }
+    }
 
     // As abas: controle segmentado 2×2.
     let has = |s: PanelSection| match s {
