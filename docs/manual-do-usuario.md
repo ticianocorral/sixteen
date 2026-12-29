@@ -224,7 +224,7 @@ escolha (veja a [seção 11](#11-configurações)). De cima para baixo:
 
 | Ação | Mouse | Controle |
 |---|---|---|
-| Escolher jogo | Clique para selecionar; clique de novo para abrir | Direcionais para andar, **A** para abrir |
+| Escolher jogo | Clique para selecionar; **"Jogar"**, abaixo da logo, para abrir | Direcionais para andar, **A** para abrir |
 | Voltar à tela inicial | Botão **"Voltar"** | **B** |
 | Passar página | Setinhas da faixa de favoritos | LB / RB |
 | Rolar a lista | Roda do mouse | Direcionais |
@@ -299,7 +299,7 @@ apagar ou trocar uma, use o caderno (seção 9).
 
 O ritual é o de um console de verdade:
 
-1. Na estante, clique no jogo — **o cartucho entra no slot** com
+1. Na estante, clique no jogo e em **"Jogar"** — **o cartucho entra no slot** com
    animação e o clique de encaixe (se o jogo tiver arte de cartucho).
 2. A TV fica fora do ar: o console está **desligado**.
 3. Clique na chave **POWER** — o console liga.
@@ -308,7 +308,7 @@ O ritual é o de um console de verdade:
 5. Para **pausar e mexer nas anotações**, clique em **"Notas"** nos
    comandos (veja a [seção 9](#9-anotações-o-caderno)).
 6. Para sair: desligue com **POWER** e clique em **EJETAR** — o cartucho
-   sai e você volta à tela inicial.
+   sai e você volta à estante.
 
 ### O painel
 
@@ -322,7 +322,7 @@ a **sessão** à esquerda e o aviso dos **cheats** à direita.
 |---|---|
 | **POWER** | Liga e desliga. **Desligar não perde o lugar**: religar o console retoma o jogo exatamente de onde parou (enquanto o app estiver aberto). |
 | **RESET** | Reinicia o jogo do começo (a chave volta sozinha, como no SNES real). O **POWER** fica na posição. |
-| **EJETAR** | Tira o cartucho e volta à tela inicial. **Só funciona com o console desligado** — com ele ligado, o botão "trava" de propósito, para você não perder progresso. |
+| **EJETAR** | Tira o cartucho e volta à estante. **Só funciona com o console desligado** — com ele ligado, o botão "trava" de propósito, para você não perder progresso. |
 
 No rodapé do painel há o cronômetro **"sessão"**: é o tempo que você está
 jogando *agora*. Ele soma no tempo total do jogo quando você sai.

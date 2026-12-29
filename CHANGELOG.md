@@ -9,6 +9,18 @@ aviso — só o incremento de _minor_ marca um conjunto de mudanças.
 
 ## [Não lançado]
 
+### Alterado
+
+- Botão **"Jogar"** no painel da estante, logo abaixo da logo. Clicar de novo
+  na capa não abre mais o jogo: o clique só escolhe. No histórico é igual, com
+  a logo do jogo da linha no painel. No controle, o A continua abrindo.
+- Ejetar o cartucho volta para a estante, não mais para a tela inicial.
+
+### Corrigido
+
+- `sixteen --help` mostra a pasta de dados de hoje em cada sistema, cita o
+  `.sixt` e não fala mais do run-ahead, que saiu do app.
+
 ## [3.0.1] - 2026-12-26
 
 ### Alterado

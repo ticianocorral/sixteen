@@ -1,19 +1,18 @@
-//! The whole thing: idle → selector → game → idle → …, in one process, no
+//! The whole thing: idle → selector → game → selector → …, in one process, no
 //! shell glue, no installation. Portable: `roms/`, `core/`, `assets/`,
 //! `saves/`, `notes/` and a `config/` folder (sixteen.cfg, nointro.dat,
 //! library.json, hashcache.json) all live in one root (see
-//! `sixteen_app::dirs`) — next to the executable on Windows/Linux,
-//! `~/Documents/SixteeN` on macOS — drop ROMs in `roms/` and go.
+//! `sixteen_app::dirs`) — drop `.sixt` files or ROMs in `roms/` and go.
 //!
-//! The idle screen (TV off, "Inserir cartucho"/"Configurações" in place of
-//! the logo) is the app's home: it's what you see at startup, after backing
-//! out of the shelf, and after ejecting a game — only closing the window
-//! ends the app. Nothing here uses the keyboard (plan revision:
-//! mouse/gamepad only) — in a game, the panel's Power button powers off
+//! The idle screen (TV off, "Estante de games"/"Configurações" in the
+//! side panel) is the app's home: it's what you see at startup and after
+//! backing out of the shelf — only closing the window ends the app. Nothing
+//! here uses the keyboard (plan revision: mouse/gamepad only) — in a game,
+//! the panel's Power button powers off
 //! (state, saves, TV to snow) and back on again, and Eject only takes once
-//! off, landing back on the idle screen (plan §3.3). "Configurações" (idle
-//! screen or shelf) opens settings (controls, run-ahead, fullscreen, snes9x
-//! core download/update) — see `sixteen_app::settings`.
+//! off, landing back on the shelf (plan §3.3). "Configurações" (idle
+//! screen or shelf) opens settings (controls, game, picture and
+//! sound, shelf, system) — see `sixteen_app::settings`.
 //!
 //! Usage:
 //!   sixteen [--core path/to/snes9x_libretro.{dylib,so,dll}]
@@ -21,7 +20,7 @@
 //!             [--order shelf|name]
 //!
 //! No `--core`/`$SIXTEEN_CORE`? Looks for one already downloaded into
-//! `core/` (see the settings screen, "Núcleo") — not included in the app
+//! `core/` (see the settings screen, "sistema") — not included in the app
 //! itself, non-commercial snes9x license (see THIRD-PARTY-NOTICES.md).
 
 // GUI app: sem a janela de console do Windows na inicialização (só no
@@ -134,38 +133,40 @@ fn parse_args() -> Result<Args> {
 }
 
 const HELP: &str = "sixteen [--core <lib>] [--config sixteen.cfg]\n\
-       [--save-dir DIR] [--system-dir DIR] [--notes-dir DIR]\n\
-       [--order shelf|name] \n\
-       [--debug-settings main|controls --shot out.bmp]\n\
-       [--smoke [--smoke-frames N]]\n\
+\x20      [--save-dir DIR] [--system-dir DIR] [--notes-dir DIR]\n\
+\x20      [--order shelf|name]\n\
+\x20      [--debug-settings controls|game|video|shelf|sistema --shot out.bmp]\n\
+\x20      [--debug-idle-shot --shot out.bmp]\n\
+\x20      [--smoke [--smoke-frames N]]\n\
 \n\
-Idle (TV off) → selector → game → idle, one process. Mouse/gamepad only —\n\
-no keyboard shortcut for anything but gameplay input (D-pad/buttons). The\n\
-idle screen's \"Inserir cartucho\" opens the shelf; it's what you land on at\n\
-startup, after backing out of the shelf, and after ejecting a game. In a\n\
-game, the panel's Power button powers off (saves, TV to snow) and back on\n\
-again; Eject only takes once off, back to idle.\n\
-\"Configurações\" (idle screen or shelf) opens settings (controls, núcleo\n\
-snes9x, run-ahead, fullscreen, checar atualizações ao abrir) — saved\n\
-straight to sixteen.cfg. Window-close on the idle screen, or closing a\n\
-game window, ends the app — no ceremony there.\n\
+Home screen (TV off) → shelf → game → shelf, one process. Mouse or gamepad;\n\
+the keyboard only plays the game and types text. \"Game shelf\" on the home\n\
+screen opens the shelf; home is what you land on at startup and after\n\
+backing out of the shelf. In a game, the panel's Power button powers off\n\
+(saves, TV to snow) and back on again; Eject only takes once off, back to\n\
+the shelf.\n\
+\"Settings\" (home screen or shelf) covers controls, game, picture & sound,\n\
+shelf and system (language, snes9x core, updates) — saved straight to\n\
+sixteen.cfg. Closing the window ends the app.\n\
 \n\
-The cabinet's nameplate shows the app's own version and, once a core is\n\
-loaded, snes9x's. Unless turned off in settings, startup also checks\n\
-GitHub for a newer release and the buildbot for a fresher snes9x core —\n\
-when either finds something, a green dot lights up in the nameplate next\n\
-to that version (silently skipped on any network hiccup, never a hard\n\
-failure). First run without the snes9x core or nointro.dat? The idle\n\
-screen opens on a setup page inside the TV, one download button each.\n\
+Unless turned off in settings, startup checks GitHub for a newer release\n\
+(silently skipped on any network hiccup). The snes9x core is compared, with\n\
+no network, to the build approved for this version. A green arrow on the\n\
+home screen, next to the TV's logo, shows when either has an update. First\n\
+run without the snes9x core or nointro.dat? The home screen opens on a\n\
+setup page inside the TV, one download button each.\n\
 \n\
-Portable: roms/, core/, assets/ (cover/logo art, matched by ROM file name),\n\
-saves/, notes/, sixteen.cfg, library.json all live in one root — next to\n\
-this executable on Windows/Linux, ~/Documents/SixteeN on macOS.\n\
-Drop ROMs into roms/ and go; no --core/$SIXTEEN_CORE? Use\n\
-the settings screen's \"Núcleo\" to download snes9x automatically, or drop\n\
-it into core/ by hand (not included — non-commercial license, see\n\
-THIRD-PARTY-NOTICES.md). An optional nointro.dat at the root gives games\n\
-their canonical No-Intro name.\n\
+Everything lives in one data folder: roms/, core/, assets/ (art for loose\n\
+ROMs, matched by file name), saves/, notes/ and config/ (sixteen.cfg,\n\
+library.json, nointro.dat).\n\
+\x20 macOS    ~/Library/Application Support/SixteeN\n\
+\x20 Windows  next to this executable\n\
+\x20 Linux    $XDG_DATA_HOME/SixteeN (default ~/.local/share/SixteeN)\n\
+Drop .sixt files or ROMs into roms/ and go. No --core/$SIXTEEN_CORE? Use\n\
+the setup page or the settings screen to download snes9x, or drop it into\n\
+core/ by hand (not included — non-commercial license, see\n\
+THIRD-PARTY-NOTICES.md). An optional config/nointro.dat gives games their\n\
+canonical No-Intro name.\n\
 \n\
 --smoke: release-package check. Boots SDL, the cabinet window and the core,\n\
 runs the built-in demo ROM for N frames (default 120) through the real game\n\
@@ -488,12 +489,12 @@ fn main() -> Result<()> {
             };
             match outcome {
                 // The power-off ritual (desligar, snow, wait for eject)
-                // already ran inside run_game — the idle screen just eases
-                // in over what it left (plan §3.3, "a estante entra por
-                // cima" now applies to the idle screen, not the shelf).
+                // already ran inside run_game — the shelf just eases in over
+                // what it left (plan §3.3, "a estante entra por cima").
                 GameExit::Ejected { static_level } => {
-                    idle_static = static_level;
-                    break 'shelf;
+                    cab.clear_panel();
+                    shelf_opts.fade_in = Some(static_level);
+                    continue 'shelf;
                 }
                 GameExit::Quit => break 'app,
             }

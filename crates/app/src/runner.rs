@@ -34,8 +34,7 @@ pub(crate) const OFF_STATIC_LEVEL: f32 = 0.12;
 
 /// Why the run-loop returned.
 pub enum GameExit {
-    /// Ejected — the caller should show the idle/root screen again (not the
-    /// shelf directly). Carries the signal-off static level the screen
+    /// Ejected — the caller goes back to the shelf. Carries the signal-off static level the screen
     /// settled on, so the next screen can fade in over it instead of a fresh
     /// burst (plan §3.3, "a estante entra por cima").
     Ejected { static_level: f32 },
